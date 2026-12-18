@@ -84,7 +84,8 @@ def label(text, style=None):
 
 
 def button(text, fn, kind=None):
-    b = QPushButton(text)
+    # Qt treats '&' as a keyboard mnemonic; navigation titles like 'Map & markers' need it literal.
+    b = QPushButton(text.replace('&', '&&') if kind == 'nav' else text)
     b.setCursor(Qt.PointingHandCursor)
     b.clicked.connect(fn)
     b.setMinimumHeight(40)
@@ -194,8 +195,8 @@ class Studio(QMainWindow):
         left = QVBoxLayout(sidebar)
         left.setContentsMargins(18, 28, 18, 22)
         left.setSpacing(9)
-        left.addWidget(label('◈  DZSA TOOLS', 'brand'))
-        left.addWidget(label('DAYZ SERVER MANAGEMENT', 'muted'))
+        left.addWidget(label('◈  SERVERLAB', 'brand'))
+        left.addWidget(label('FOR DAYZ SERVERS', 'muted'))
         left.addSpacing(28)
         left.addWidget(label('WORKSPACE', 'eyebrow'))
         self.nav = []
