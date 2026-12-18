@@ -1,4 +1,5 @@
 """Scoped, idempotent Windows Firewall rules for a DayZ server."""
+
 import base64
 import hashlib
 import os
@@ -23,23 +24,28 @@ def set_query_port(text, port):
     line = f'steamQueryPort = {port};'
     if matches:
         match = matches[0]
-        return text[:match.start()] + line + text[match.end():]
+        return text[: match.start()] + line + text[match.end() :]
     return line + '\n' + text
 
 
 def server_ports(profile):
-    if not profile.get('query_enabled',True):
-        game=int(profile['port']);ports=[game,game+1,game+2]
-        if any(not 1<=port<=65535 for port in ports):raise ValueError('Invalid game port.')
+    if not profile.get('query_enabled', True):
+        game = int(profile['port'])
+        ports = [game, game + 1, game + 2]
+        if any(not 1 <= port <= 65535 for port in ports):
+            raise ValueError('Invalid game port.')
         if profile.get('rcon_config'):
             from rcon_client import credentials
-            ports=sorted(set(ports+[credentials(profile)[1]]))
+
+            ports = sorted(set(ports + [credentials(profile)[1]]))
         return ports
     config = (Path(profile['root']) / profile['config']).read_text('utf-8-sig')
     config = mask_config(config)
     matches = re.findall(r'\bsteamQueryPort\s*=\s*(\d+)\s*;', config, re.I)
     if not matches:
-        raise ValueError('steamQueryPort is missing. Open Configuration → Steam query port, choose a port and save before starting.')
+        raise ValueError(
+            'steamQueryPort is missing. Open Configuration → Steam query port, choose a port and save before starting.'
+        )
     if len(matches) != 1:
         raise ValueError('Multiple steamQueryPort entries were found. Remove duplicates before starting.')
     query = int(matches[0])
@@ -49,7 +55,8 @@ def server_ports(profile):
         raise ValueError('Invalid game port or steamQueryPort in the server configuration.')
     if profile.get('rcon_config'):
         from rcon_client import credentials
-        ports=sorted(set(ports+[credentials(profile)[1]]))
+
+        ports = sorted(set(ports + [credentials(profile)[1]]))
     return ports
 
 
@@ -91,7 +98,9 @@ def ensure_firewall(profile, log):
         return
     ports = server_ports(profile)
     script = rule_script(profile, ports)
-    powershell = str(Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32' / 'WindowsPowerShell' / 'v1.0' / 'powershell.exe')
+    powershell = str(
+        Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32' / 'WindowsPowerShell' / 'v1.0' / 'powershell.exe'
+    )
     args = [powershell, '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded(script)]
     options = dict(capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), timeout=120)
     log('Checking Windows Firewall: UDP ' + ', '.join(map(str, ports)))
@@ -99,7 +108,15 @@ def ensure_firewall(profile, log):
     if result.returncode == 5:
         log('Windows will request administrator access to create the server firewall rule.')
         elevate = f"$ErrorActionPreference='Stop'; try {{ $p=Start-Process -FilePath {ps_quote(powershell)} -ArgumentList '-NoProfile -NonInteractive -EncodedCommand {encoded(script)}' -Verb RunAs -Wait -PassThru; exit $p.ExitCode }} catch {{ exit 1 }}"
-        result = subprocess.run([powershell, '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded(elevate)], **options)
+        result = subprocess.run(
+            [powershell, '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded(elevate)], **options
+        )
     if result.returncode:
-        raise ValueError('The firewall rule was not created. Accept the Windows administrator prompt and try again. You can disable automatic firewall rules in Settings if they are managed separately.')
-    log('Windows Firewall rule is ready for DayZServer_x64.exe, UDP ' + ', '.join(map(str, ports)) + '. Configure the router and any external firewall separately.')
+        raise ValueError(
+            'The firewall rule was not created. Accept the Windows administrator prompt and try again. You can disable automatic firewall rules in Settings if they are managed separately.'
+        )
+    log(
+        'Windows Firewall rule is ready for DayZServer_x64.exe, UDP '
+        + ', '.join(map(str, ports))
+        + '. Configure the router and any external firewall separately.'
+    )

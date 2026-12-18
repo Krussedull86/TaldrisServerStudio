@@ -46,7 +46,12 @@ For development checks:
 ```sh
 python -m pip install -r requirements.txt
 python -m unittest discover -v
+python -m pip install ruff==0.14.10
+ruff format .
+ruff check .
 ```
+
+CI rejects code that is not formatted with ruff or has lint errors (see `ruff.toml`).
 
 The application does not provide live player positions without an additional integration, configure router/NAT rules, automatically resolve every mod dependency, or perform automatic world wipes.
 
