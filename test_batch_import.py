@@ -36,13 +36,13 @@ start "hidden" DayZServer_x64.exe
 cd /d C:\server
 start "real" DayZServer_x64.exe -config=serverDZ.cfg -foo=ignored -name=%UNKNOWN%
 ''',r'C:\setup\start.bat')
-        self.assertEqual(len(report['candidates']),1);self.assertTrue(report['warnings']);self.assertIn('Uløste',str(report['candidates'][0]['warnings']));self.assertIn('Ikke importert',str(report['candidates'][0]['warnings']))
+        self.assertEqual(len(report['candidates']),1);self.assertTrue(report['warnings']);self.assertIn('Unresolved',str(report['candidates'][0]['warnings']));self.assertIn('not imported',str(report['candidates'][0]['warnings']))
     def test_external_config_and_unknown_start_switch_are_reported(self):
         report=parse_batch(r'''cd /d C:\server
 start "a" DayZServer_x64.exe -config=D:\config\serverDZ.cfg
 start /affinity FF "b" DayZServer_x64.exe
 ''',r'C:\start.bat')
-        self.assertIn('utenfor',str(report['candidates'][0]['warnings']));self.assertTrue(report['warnings'])
+        self.assertIn('outside',str(report['candidates'][0]['warnings']));self.assertTrue(report['warnings'])
     def test_argv_roundtrip_with_spaces_backslashes_and_empty_title(self):
         args=['',r'C:\Program Files\Server\DayZServer_x64.exe','-mod=@My Mod;@CF',r'-BEpath=C:\Server\BattlEye','-name=Developer']
         self.assertEqual([t[0] for t in tokenize(subprocess.list2cmdline(args))],args)

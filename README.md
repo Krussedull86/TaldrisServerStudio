@@ -27,7 +27,7 @@ For source-code use, install Python 3.12 or newer and run `START.bat`. The first
 
 ## Releases
 
-Pushes to `dev` build a Windows prerelease. Normal runs also execute automated checks. Commits explicitly marked `[build only]` skip test steps, as requested for the current publishing workflow. `[skip ci]` prevents building and therefore does not create an application update.
+Pushes to `dev` build a Windows prerelease. Every run executes the automated tests and smoke checks before anything is published; a failing test stops the release. `[skip ci]` prevents building and therefore does not create an application update.
 
 Stable is promoted manually from an exact dev tag, using the same verified Windows package. A push to `main` does not publish stable. See the publishing guide for details.
 

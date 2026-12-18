@@ -122,7 +122,7 @@ class EditorUITests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);xml='<events><!--keep--><event name="Car"><pos x="100" z="200" y="7" a="90" r="50" custom="keep"/></event></events>'
             (root/'events.xml').write_text(xml)
-            studio=Mock();studio.p=dict(root=folder,id='p',name='Test',config='serverDZ.cfg',map_size=10000,map_image='');studio.manager.home=root/'data';studio.guard=lambda fn:fn()
+            studio=Mock();studio.p=dict(root=folder,id='p',name='Test',config='serverDZ.cfg',map_size=10000,map_image='');studio.manager.home=root/'data';studio.guard=lambda fn:fn();studio.analytics_cache={}
             workbench=MapWorkbench(studio);doc=Document(studio.p,'events.xml',studio.manager.home)
             layer=dict(doc=doc,root=parse_xml(xml),visible=True,color='#62e5c3');workbench.layers=[layer];workbench.layer_choice.addItem('events.xml');workbench.render();workbench.choose_layer()
             point=next(i for i in workbench.view.scene().items() if isinstance(i,PointItem))
@@ -225,4 +225,4 @@ class ExistingProcessStartupTests(unittest.TestCase):
                 log('Existing server process verified during startup.')
                 return Manager(home,log)
             with patch('host_engine.Manager',side_effect=restoring_manager):engine=HostEngine(Path(folder))
-            self.assertTrue(any('Eksisterende serverprosess' in event['text'] for event in engine.events))
+            self.assertTrue(any('Existing server process' in event['text'] for event in engine.events))

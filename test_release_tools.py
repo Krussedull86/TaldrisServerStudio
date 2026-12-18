@@ -6,6 +6,8 @@ class ReleaseTests(unittest.TestCase):
     def test_package_excludes_server_data_and_promotion_reuses_exact_package(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d); (root/'dist').mkdir(); (root/'dist'/'TaldrisServerStudio.exe').write_bytes(b'MZtest'); (root/'LES_MEG.md').write_text('Readme'); (root/'DRIFT_DISCORD_EDITORER.md').write_text('Guide'); (root/'settings.json').write_text('private')
+            for extra in ('CHANGES_0.10.0.md','MOBILE_ACCESS.md','CHANGES_0.11.1.md'):(root/extra).write_text(extra)
+            mod=root/'dayz_telemetry'/'@CDSTelemetry'/'addons';mod.mkdir(parents=True);(mod/'CDSTelemetry.pbo').write_bytes(b'pbo');(root/'dayz_telemetry'/'README.md').write_text('mod');(root/'dayz_telemetry'/'config.example.json').write_text('{}')
             metadata=types.SimpleNamespace(VERSION='0.5.0',BUILD=12,REPOSITORY='owner/studio')
             with patch.object(release,'ROOT',root),patch.dict('sys.modules',{'release_info':metadata}):release.package()
             out=root/'release_output'; binary=out/'TaldrisServerStudio-Windows.zip'; before=binary.read_bytes()

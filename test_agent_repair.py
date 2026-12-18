@@ -21,5 +21,5 @@ class AgentRepairTests(unittest.TestCase):
         from agent_client import RemoteManager
         m=RemoteManager.__new__(RemoteManager);m.refresh=Mock();m.raw=dict(version='0.6.0',build=1);m.enqueue=Mock()
         with patch('agent_client.sys.frozen',True,create=True):
-            with self.assertRaisesRegex(ValueError,'eldre'):m.start({'id':'test'})
+            with self.assertRaisesRegex(ValueError,'older'):m.start({'id':'test'})
             m.enqueue.assert_not_called();m.raw=dict(version=VERSION,build=BUILD);m.start({'id':'test'});m.enqueue.assert_called_once()

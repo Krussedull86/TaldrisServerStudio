@@ -31,7 +31,7 @@ class UITests(unittest.TestCase):
         self.pump(lambda:dialog.worker is not None and not dialog.worker.isRunning() and dialog.import_button.isEnabled())
         self.assertEqual(dialog.table.rowCount(),2); self.assertEqual(dialog.table.item(0,0).checkState(),Qt.Checked); self.assertEqual(dialog.table.item(1,0).checkState(),Qt.Unchecked)
         dialog.import_selected(); self.assertEqual(len(dialog.selected_rows),1)
-        added,_=import_mods(self.window.p,dialog.selected_rows); self.window.refresh_mods(); self.assertEqual(added[0]['path'],str(ready)); self.assertIn('Lokal',self.window.mods.item(0,2).text()); dialog.close()
+        added,_=import_mods(self.window.p,dialog.selected_rows); self.window.refresh_mods(); self.assertEqual(added[0]['path'],str(ready)); self.assertIn('Local',self.window.mods.item(0,2).text()); dialog.close()
     def test_switch_local_mod_to_both(self):
         from local_mods import import_mods,scan_mods
         path=self.root/'@Both'; (path/'Addons').mkdir(parents=True); (path/'Addons'/'test.pbo').write_bytes(b'test'); import_mods(self.window.p,scan_mods(path)['mods']); self.window.refresh_mods(); self.window.mods.selectRow(0)

@@ -40,10 +40,10 @@ class MultiServerTests(unittest.TestCase):
         with patch('core.subprocess.Popen',return_value=one):self.m.start(a)
         text=(root/'b.cfg').read_text();(root/'b.cfg').write_text(text.replace('instanceId=2','instanceId=1'))
         with patch('core.subprocess.Popen') as spawn:
-            with self.assertRaisesRegex(ValueError,'Verdensdata-konflikt'):self.m.start(b)
+            with self.assertRaisesRegex(ValueError,'World data conflict'):self.m.start(b)
             spawn.assert_not_called()
         (root/'b.cfg').write_text(text);b['profiles']=a['profiles']
-        with self.assertRaisesRegex(ValueError,'Profiles-konflikt'):self.m.start(b)
+        with self.assertRaisesRegex(ValueError,'Profiles conflict'):self.m.start(b)
     def test_shared_mission_start_never_rewrites_running_messages(self):
         a,b,root,one,two=self.shared_profiles();db=root/'mpmissions/dayzOffline.test/db';db.mkdir(parents=True);messages=db/'messages.xml';messages.write_text('<messages><!--keep--></messages>')
         with patch('core.subprocess.Popen',side_effect=[one,two]):self.m.start(a);self.m.start(b)
@@ -52,6 +52,6 @@ class MultiServerTests(unittest.TestCase):
         a,b,root,one,two=self.shared_profiles()
         with patch('core.subprocess.Popen',return_value=one):self.m.start(a)
         b['scheduled_restart']=True
-        with self.assertRaisesRegex(ValueError,'Restartplanen'):self.m.start(b)
+        with self.assertRaisesRegex(ValueError,'restart schedule is shared'):self.m.start(b)
         b['scheduled_restart']=False;self.m.busy.add(a['id'])
-        with self.assertRaisesRegex(ValueError,'filvedlikehold'):self.m.start(b)
+        with self.assertRaisesRegex(ValueError,'maintaining files'):self.m.start(b)

@@ -11,7 +11,7 @@ class NetworkRuntimeTests(unittest.TestCase):
             mock=factory.return_value; result=tls_context(); mock.load_verify_locations.assert_called_once(); self.assertIs(result,mock)
     def test_certificate_error_has_actionable_message(self):
         error=URLError(ssl.SSLCertVerificationError(1,'CERTIFICATE_VERIFY_FAILED'))
-        self.assertIn('dato/klokkeslett',network_message(error)); self.assertIn('fortsatt aktiv',network_message(error))
+        self.assertIn('date/time',network_message(error)); self.assertIn('remains enabled',network_message(error))
     def pe(self,path,machine):
         header=bytearray(128); header[:2]=b'MZ'; struct.pack_into('<I',header,0x3c,64); header[64:68]=b'PE\x00\x00'; struct.pack_into('<H',header,68,machine); path.write_bytes(header); return path
     def test_wrong_architecture_local_dll_is_identified_without_loading(self):

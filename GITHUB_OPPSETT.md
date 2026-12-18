@@ -6,7 +6,7 @@ Development is published on `dev`. Stable promotion is a separate, deliberate ac
 
 ## Development releases
 
-A normal code push to `dev` runs Linux/Windows checks, builds the Windows executable, packages it and publishes a prerelease such as `dev-v0.9.3.b30`. Normal pushes do not change stable. A commit explicitly marked `[build only]` skips the automated test steps while still building and publishing; current releases use that mode at the user's request. `[skip ci]` prevents the build entirely and therefore cannot produce a downloadable application update.
+A normal code push to `dev` runs Linux/Windows checks, builds the Windows executable, packages it and publishes a prerelease such as `dev-v0.9.3.b30`. Normal pushes do not change stable. Tests and smoke checks always run; a failing test stops the release.
 
 Source belongs at the repository root: `app.py`, `requirements.txt` and `.github/` are direct children. Keep the publishing workflow on the default branch so manual stable promotion is available. GitHub Actions must be enabled and the publishing job must be allowed to write repository contents. Workflows use the built-in `GITHUB_TOKEN`; do not embed personal tokens in source.
 

@@ -34,7 +34,10 @@ def launch_arguments(profile,args):
 class ProcessPolicies:
     def __init__(self):self.jobs={};self.applied={}
     def apply(self,profile,pid):
-        p=policy(profile);h=hardware();proc=psutil.Process(pid)
+        p=policy(profile)
+        # Nothing to enforce: leave the process exactly as Windows started it.
+        if p==DEFAULTS and not any(key[0]==pid for key in self.jobs):return dict(settings=p,applied=False,message='No performance controls configured.')
+        h=hardware();proc=psutil.Process(pid)
         if p['affinity'] and not set(p['affinity']).issubset(h['allowed']):raise ValueError('One or more selected CPUs are unavailable to this agent.')
         if p['worker_count']>len(p['affinity'] or h['allowed']):raise ValueError('Worker count exceeds available logical CPUs.')
         if not h['windows']:

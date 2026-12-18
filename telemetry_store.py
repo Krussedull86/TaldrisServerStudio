@@ -1,5 +1,6 @@
 """Bounded local DayZ snapshots, process history and occupancy heatmap storage."""
 import json,math,re,shutil,sqlite3,threading,time,uuid
+from contextlib import contextmanager
 from pathlib import Path
 from core import local_path
 
@@ -48,7 +49,13 @@ class TelemetryStore:
             CREATE INDEX IF NOT EXISTS heat_lookup ON heat(profile,ts);
             CREATE INDEX IF NOT EXISTS metrics_lookup ON metrics(profile,ts);''')
             if 'engine' not in {r[1] for r in db.execute('PRAGMA table_info(metrics)')}:db.execute('ALTER TABLE metrics ADD COLUMN engine REAL')
-    def db(self):return sqlite3.connect(self.path,timeout=3)
+    @contextmanager
+    def db(self):
+        # sqlite3's own context manager only commits; close explicitly so Windows can release the file.
+        con=sqlite3.connect(self.path,timeout=3)
+        try:
+            with con:yield con
+        finally:con.close()
     def ingest(self,p,record,now=None):
         now=time.time() if now is None else now;s=settings(p);key=p['id']
         if not s['enabled']:return
