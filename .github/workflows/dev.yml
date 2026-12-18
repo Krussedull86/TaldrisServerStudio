@@ -1,4 +1,4 @@
-name: DZSA Tools dev
+name: ServerLab dev
 on:
   push:
     branches: [dev]
@@ -107,6 +107,7 @@ jobs:
           mkdir -p android_release
           cp android/app/build/outputs/apk/debug/app-debug.apk android_release/DZSA-Tools-Android-dev.apk
           cp android_release/DZSA-Tools-Android-dev.apk android_release/CDS-Android-dev.apk
+          cp android_release/DZSA-Tools-Android-dev.apk android_release/ServerLab-Android-dev.apk
       - uses: actions/upload-artifact@v4
         with:
           name: android-release

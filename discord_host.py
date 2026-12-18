@@ -190,7 +190,7 @@ class DiscordHost:
                 await interaction.response.defer(ephemeral=True)
                 job = engine.enqueue(action, p['id'], data or {}, actor='Discord ' + str(interaction.user.id))
                 await interaction.followup.send(
-                    'Job received: `' + job['id'] + '`. Use `/taldris job` for the result.', ephemeral=True
+                    'Job received: `' + job['id'] + '`. Use `/serverlab job` for the result.', ephemeral=True
                 )
 
                 async def report_result():
@@ -276,7 +276,7 @@ class DiscordHost:
             async def server(self, interaction):
                 configured = settings.get('panels', {}).get(str(interaction.message.id))
                 if not configured:
-                    raise ValueError('The panel is not registered. Create it again with /taldris panel.')
+                    raise ValueError('The panel is not registered. Create it again with /serverlab panel.')
                 return configured
 
             @discord.ui.button(label='Status', custom_id='taldris:status', style=discord.ButtonStyle.secondary)
@@ -301,7 +301,7 @@ class DiscordHost:
             async def backup(self, i: discord.Interaction, b: discord.ui.Button):
                 await dispatch(i, await self.server(i), 'backup')
 
-        group = app_commands.Group(name='taldris', description='DZSA Tools — operations and administration')
+        group = app_commands.Group(name='serverlab', description='ServerLab — operations and administration')
 
         @group.command(name='servers', description='Show servers you have permission to view')
         async def servers(interaction: discord.Interaction):
@@ -354,7 +354,7 @@ class DiscordHost:
         async def action(interaction: discord.Interaction, server: str, action: str, parameters: str = '{}'):
             try:
                 if action not in PERMISSIONS:
-                    raise ValueError('Unknown action. Use /taldris help.')
+                    raise ValueError('Unknown action. Use /serverlab help.')
                 data = json.loads(parameters)
                 if not isinstance(data, dict):
                     raise ValueError('Parameters must be a JSON object.')

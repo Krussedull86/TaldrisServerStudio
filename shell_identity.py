@@ -1,4 +1,4 @@
-"""Stable CDS icon and matching Windows identity for installed shortcuts."""
+"""Stable application icon and matching Windows identity for installed shortcuts."""
 
 import hashlib
 import os
@@ -32,7 +32,7 @@ def refresh_shortcuts(root, home, launcher):
     pythoncom.CoInitialize()
     try:
         ws = win32com.client.Dispatch('WScript.Shell')
-        name = 'DZSA Tools'
+        name = 'ServerLab'
         links = [
             Path(ws.SpecialFolders('Programs')) / name / (name + '.lnk'),
             Path(ws.SpecialFolders('Desktop')) / (name + '.lnk'),

@@ -14,7 +14,7 @@ from network_tls import network_message
 class ReleaseStudio(IntegratedStudio):
     def __init__(self, home=None):
         super().__init__(home)
-        self.setWindowTitle(f'DZSA Tools • {VERSION} / build {BUILD}')
+        self.setWindowTitle(f'ServerLab • {VERSION} / build {BUILD}')
         self.latest_update = None
         self.update_running = False
         self.update_handoff = False

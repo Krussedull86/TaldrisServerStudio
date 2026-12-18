@@ -17,7 +17,7 @@ from server_schedule import prepare_messages
 from process_registry import save_processes, restore_processes, discover_processes
 
 DEFAULT = dict(
-    name='Taldris • DayZ',
+    name='ServerLab • DayZ',
     root='',
     steamcmd='',
     steam_user='',

@@ -9,7 +9,7 @@ from pathlib import Path
 from release_info import VERSION, BUILD
 from windows_firewall import ps_quote
 
-NAME = 'DZSA Tools'
+NAME = 'ServerLab'
 REGKEY = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\TaldrisServerStudio'
 
 
@@ -47,7 +47,7 @@ def register_windows(root, home, launcher):
     ]
     legacy = [
         path
-        for previous_name in ('Taldris Server Studio', 'CruzDoodelZ Server Studio')
+        for previous_name in ('Taldris Server Studio', 'CruzDoodelZ Server Studio', 'DZSA Tools')
         for path in (
             Path(shell.SpecialFolders('Programs')) / previous_name / (previous_name + '.lnk'),
             Path(shell.SpecialFolders('Desktop')) / (previous_name + '.lnk'),
@@ -185,4 +185,4 @@ def refresh_version(home):
     except Exception as error:
         import warnings
 
-        warnings.warn('Could not refresh DZSA Tools registration: ' + str(error), RuntimeWarning)
+        warnings.warn('Could not refresh ServerLab registration: ' + str(error), RuntimeWarning)

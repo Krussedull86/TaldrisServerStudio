@@ -15,11 +15,11 @@ REGKEY = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\TaldrisServerStud
 def smoke(exe):
     shell = win32com.client.Dispatch('WScript.Shell')
     links = [
-        Path(shell.SpecialFolders('Programs')) / 'DZSA Tools' / 'DZSA Tools.lnk',
-        Path(shell.SpecialFolders('Desktop')) / 'DZSA Tools.lnk',
+        Path(shell.SpecialFolders('Programs')) / 'ServerLab' / 'ServerLab.lnk',
+        Path(shell.SpecialFolders('Desktop')) / 'ServerLab.lnk',
     ]
     if any(p.exists() for p in links):
-        raise RuntimeError('Use an isolated runner without an existing Taldris installation.')
+        raise RuntimeError('Use an isolated runner without an existing ServerLab installation.')
     with tempfile.TemporaryDirectory() as folder:
         base = Path(folder).resolve()
         home = base / 'data'
@@ -40,7 +40,7 @@ def smoke(exe):
                 assert Path(shortcut.TargetPath) == Path(info['launcher'])
                 assert str(home) in shortcut.Arguments
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REGKEY) as key:
-                assert winreg.QueryValueEx(key, 'DisplayName')[0] == 'DZSA Tools'
+                assert winreg.QueryValueEx(key, 'DisplayName')[0] == 'ServerLab'
             subprocess.run(
                 ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(root / 'Avinstaller.ps1')],
                 check=True,

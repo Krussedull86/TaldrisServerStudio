@@ -35,8 +35,8 @@ def install_service(home, source=None):
     script = f"""$ErrorActionPreference='Stop'
 $existing=Get-Service -Name '{NAME}' -ErrorAction SilentlyContinue
 if ($existing -and $existing.Status -ne 'Stopped') {{ Stop-Service -Name '{NAME}'; (Get-Service '{NAME}').WaitForStatus('Stopped',[TimeSpan]::FromSeconds(45)) }}
-if ($existing) {{ & sc.exe config '{NAME}' binPath= {ps_quote(command)} start= auto DisplayName= 'DZSA Tools Agent' | Out-Null }}
-else {{ & sc.exe create '{NAME}' binPath= {ps_quote(command)} start= auto DisplayName= 'DZSA Tools Agent' | Out-Null }}
+if ($existing) {{ & sc.exe config '{NAME}' binPath= {ps_quote(command)} start= auto DisplayName= 'ServerLab Agent' | Out-Null }}
+else {{ & sc.exe create '{NAME}' binPath= {ps_quote(command)} start= auto DisplayName= 'ServerLab Agent' | Out-Null }}
 if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}
 & sc.exe failure '{NAME}' reset= 86400 actions= restart/10000/restart/30000 | Out-Null
 Start-Service -Name '{NAME}'
@@ -64,7 +64,7 @@ def run_service(home):
 
     class Service(win32serviceutil.ServiceFramework):
         _svc_name_ = NAME
-        _svc_display_name_ = 'DZSA Tools Agent'
+        _svc_display_name_ = 'ServerLab Agent'
         _svc_description_ = 'DayZ operations, Discord, updates and restarts without an open application window.'
 
         def __init__(self, args):
@@ -122,7 +122,7 @@ def replace_running_service(home, source):
             None,
             None,
             None,
-            'DZSA Tools Agent',
+            'ServerLab Agent',
         )
     finally:
         win32service.CloseServiceHandle(handle)

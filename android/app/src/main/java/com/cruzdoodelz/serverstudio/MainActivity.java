@@ -57,7 +57,7 @@ public final class MainActivity extends Activity {
     }
     private String uptime(long seconds){long hours=seconds/3600;return (hours/24>0?hours/24+"d ":"")+(hours%24)+"h "+(seconds%3600/60)+"m";}
     private EditText input(String hint){EditText edit=new EditText(this);edit.setTextColor(TEXT);edit.setHintTextColor(MUTED);edit.setHint(hint);return edit;}
-    private void error(Exception e){if(!isFinishing()&&!isDestroyed())new AlertDialog.Builder(this).setTitle("DZSA Tools connection").setMessage(e.getMessage()==null?"The request could not be completed.":e.getMessage()).setPositiveButton("OK",null).show();}
+    private void error(Exception e){if(!isFinishing()&&!isDestroyed())new AlertDialog.Builder(this).setTitle("ServerLab connection").setMessage(e.getMessage()==null?"The request could not be completed.":e.getMessage()).setPositiveButton("OK",null).show();}
     private void base(){
         root=column();root.setBackgroundColor(BG);root.setPadding(dp(18),dp(18),dp(18),dp(18));
         root.setOnApplyWindowInsetsListener((v,insets)->{int top=insets.getSystemWindowInsetTop(),bottom=insets.getSystemWindowInsetBottom();v.setPadding(dp(18),dp(12)+top,dp(18),dp(12)+bottom);return insets;});
@@ -91,7 +91,7 @@ public final class MainActivity extends Activity {
     private void pairScreen(){
         connection=null;connected=false;fetching=false;lastStatus=null;base();root.addView(text("Welcome to your control room",26,TEXT));root.addView(text("1  Enable Android access on Windows\n2  Scan the pairing code\n3  Review and connect",16,ACCENT));root.addView(text("In Windows: Android access → enable HTTPS → choose permissions → Create pairing QR code.",15,MUTED));
         invitation=input("Paste pairing invitation JSON");invitation.setMinLines(4);invitation.setMaxLines(7);invitation.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);root.addView(invitation);EditText name=input("Phone name");name.setText(Build.MODEL);root.addView(name);
-        root.addView(button("Scan pairing QR",()->new IntentIntegrator(this).setDesiredBarcodeFormats(java.util.Collections.singletonList("QR_CODE")).setPrompt("Scan the QR code shown in DZSA Tools on your Windows host").setBeepEnabled(false).initiateScan()));
+        root.addView(button("Scan pairing QR",()->new IntentIntegrator(this).setDesiredBarcodeFormats(java.util.Collections.singletonList("QR_CODE")).setPrompt("Scan the QR code shown in ServerLab on your Windows host").setBeepEnabled(false).initiateScan()));
         root.addView(button("Review and pair",()->{
             try{JSONObject setup=new JSONObject(invitation.getText().toString());String url=setup.getString("url"),pin=setup.getString("fingerprint");if(setup.optInt("protocol")!=1)throw new Exception("Unsupported pairing protocol.");
                 new AlertDialog.Builder(this).setTitle("Verify server identity").setMessage("Address:\n"+url+"\n\nCertificate SHA-256:\n"+pin+"\n\nCompare this fingerprint with the Windows application. Pair only if it matches.").setPositiveButton("Pair",(dialog,which)->{

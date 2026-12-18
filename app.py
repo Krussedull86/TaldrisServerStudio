@@ -88,10 +88,11 @@ def main():
             'TaldrisServerStudio-Setup.exe',
             'CruzDoodelZServerStudio-Setup.exe',
             'DZSA-Tools-Setup.exe',
+            'ServerLab-Setup.exe',
         )
         if not choice and not args.portable and not read_install(home) and not (home / 'portable_mode.json').exists():
             box = QMessageBox()
-            box.setWindowTitle('Install DZSA Tools')
+            box.setWindowTitle('Install ServerLab')
             box.setText(
                 'Install the application with shortcuts and upgrade support, or run it in portable mode. Server data is preserved during upgrades and uninstallation.'
             )
@@ -131,12 +132,12 @@ def main():
     lock = QLockFile(str(home / 'panel.lock'))
     lock.setStaleLockTime(0)
     if not lock.tryLock(0):
-        QMessageBox.information(None, 'DZSA Tools', 'The control panel is already running for this data folder.')
+        QMessageBox.information(None, 'ServerLab', 'The control panel is already running for this data folder.')
         return 1
     try:
         window = SuiteStudio(home)
     except Exception as error:
-        QMessageBox.critical(None, 'DZSA Tools – startup', str(error))
+        QMessageBox.critical(None, 'ServerLab – startup', str(error))
         return 1
     window.setWindowIcon(app.windowIcon())
     window.show()

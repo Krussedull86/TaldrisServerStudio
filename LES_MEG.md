@@ -1,8 +1,8 @@
-# DZSA Tools — user guide
+# ServerLab — user guide
 
 ## Install or launch
 
-Download `CruzDoodelZServerStudio-Setup.exe` from the project's GitHub Releases page. Installation creates desktop and Start menu shortcuts and a Windows Installed apps entry. A ZIP build offers installation or portable mode on first launch. The packaged application does not require Python.
+Download `ServerLab-Setup.exe` from the project's GitHub Releases page. Installation creates desktop and Start menu shortcuts and a Windows Installed apps entry. A ZIP build offers installation or portable mode on first launch. The packaged application does not require Python.
 
 Source-code users need Python 3.12 or newer. Extract or clone the complete project and run `START.bat`. The first launch requires internet access to install dependencies in `.venv`. `BUILD_EXE.bat` creates a Windows executable locally.
 
@@ -66,11 +66,11 @@ Configuration editors provide visual and raw CFG/JSON/XML editing, types tables,
 
 See [Operations, Discord, RCon and editors](DRIFT_DISCORD_EDITORER.md) for detailed setup and limits.
 
-## Application updates and CDS icon
+## Application updates and icon
 
 Open **Program updates**, select `dev` or `stable`, then choose **Save and check**. A newer package is downloaded, checked against SHA-256 and installed in a separate version folder. The panel switches versions; DayZ processes remain running. Active jobs and unsaved editor changes must finish first. **Update / repair background agent** upgrades an older agent separately.
 
-The CDS icon is embedded in the EXE and application windows. Installed desktop/Start menu shortcuts and matching existing taskbar shortcuts use a permanent CDS icon file and the same Windows application identity. The application does not automatically pin new items to the taskbar.
+The application icon is embedded in the EXE and application windows. Installed desktop/Start menu shortcuts and matching existing taskbar shortcuts use a permanent icon file and the same Windows application identity. The application does not automatically pin new items to the taskbar.
 
 Uninstallation removes the launcher, shortcuts and Installed apps entry. It preserves application data, versions, servers and worlds and does not stop the agent, service or DayZ. Stop servers and remove the service separately before deleting operational data.
 

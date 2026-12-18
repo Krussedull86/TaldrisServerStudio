@@ -1,4 +1,4 @@
-# DZSA Tools — operations, Discord and editors
+# ServerLab — operations, Discord and editors
 
 ## Agent and Windows service
 
@@ -47,18 +47,18 @@ Discord's general Administrator role does not automatically grant bot access. Us
 
 ### English Discord commands
 
-The command group retains `/taldris` for compatibility. Its subcommands and parameter names are English:
+The command group is `/serverlab` (formerly `/taldris`; existing operations-channel panels keep working). Its subcommands and parameter names are English:
 
-- `/taldris servers`: servers you can view, with IDs and process status.
-- `/taldris status server`: current server status.
-- `/taldris panel server`: persistent buttons in the configured operations channel, with periodic status refresh.
-- `/taldris start server`, `/taldris restart server minutes`, `/taldris stop server minutes`: process control and announced RCon countdowns.
-- `/taldris players server`, `/taldris message server message`: player list and broadcast message.
-- `/taldris action server action parameters`: other supported actions, with JSON parameters.
-- `/taldris help`: action and JSON examples.
-- `/taldris job id`: result of a job you can access. Short results may also arrive privately after completion; long results can be attachments.
-- `/taldris file server path`: privately download a configuration and its current SHA (owner only).
-- `/taldris savefile server path sha attachment`: upload an edited UTF-8 configuration. Owner confirmation, validation, current-SHA verification and backup precede writing.
+- `/serverlab servers`: servers you can view, with IDs and process status.
+- `/serverlab status server`: current server status.
+- `/serverlab panel server`: persistent buttons in the configured operations channel, with periodic status refresh.
+- `/serverlab start server`, `/serverlab restart server minutes`, `/serverlab stop server minutes`: process control and announced RCon countdowns.
+- `/serverlab players server`, `/serverlab message server message`: player list and broadcast message.
+- `/serverlab action server action parameters`: other supported actions, with JSON parameters.
+- `/serverlab help`: action and JSON examples.
+- `/serverlab job id`: result of a job you can access. Short results may also arrive privately after completion; long results can be attachments.
+- `/serverlab file server path`: privately download a configuration and its current SHA (owner only).
+- `/serverlab savefile server path sha attachment`: upload an edited UTF-8 configuration. Owner confirmation, validation, current-SHA verification and backup precede writing.
 
 The bot synchronizes command names on connection; previous Norwegian subcommand names are replaced. Files must remain within the selected server folder. Existing persistent control panels are checked against their stored message/server mapping and permissions.
 

@@ -14,10 +14,10 @@ Only application source/resources are published. Do not commit personal settings
 
 ## Package contents
 
-The Windows build embeds the CDS icon, local assets, loot editor/map templates and console dependencies. Packaging creates:
+The Windows build embeds the application icon, local assets, loot editor/map templates and console dependencies. Packaging creates:
 
 - `TaldrisServerStudio-Windows.zip`, containing the application and English usage instructions.
-- `CruzDoodelZServerStudio-Setup.exe`, plus the compatible legacy installer filename.
+- `ServerLab-Setup.exe`, plus the legacy installer filenames older versions expect.
 - `build.json`, with version, build, ZIP filename, byte size and SHA-256.
 - `SHA256SUMS.txt`.
 

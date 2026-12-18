@@ -45,6 +45,7 @@ def package():
     shutil.copy2(binary, out / 'TaldrisServerStudio-Setup.exe')
     shutil.copy2(binary, out / 'CruzDoodelZServerStudio-Setup.exe')
     shutil.copy2(binary, out / 'DZSA-Tools-Setup.exe')
+    shutil.copy2(binary, out / 'ServerLab-Setup.exe')
     target = out / 'TaldrisServerStudio-Windows.zip'
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as z:
         z.write(binary, binary.name)
@@ -74,6 +75,7 @@ def package():
         out / 'TaldrisServerStudio-Setup.exe',
         out / 'CruzDoodelZServerStudio-Setup.exe',
         out / 'DZSA-Tools-Setup.exe',
+        out / 'ServerLab-Setup.exe',
         modzip,
     ]
     (out / 'SHA256SUMS.txt').write_text(
@@ -125,7 +127,12 @@ def promote():
     )
     if any(a['name'] == 'TaldrisServerStudio-Setup.exe' for a in source.get('assets', [])):
         gh('release', 'download', tag, '--dir', str(out), '--pattern', 'TaldrisServerStudio-Setup.exe')
-    for name in ('CDSTelemetry-ServerMod.zip', 'CDS-Android-dev.apk', 'DZSA-Tools-Android-dev.apk'):
+    for name in (
+        'CDSTelemetry-ServerMod.zip',
+        'CDS-Android-dev.apk',
+        'DZSA-Tools-Android-dev.apk',
+        'ServerLab-Android-dev.apk',
+    ):
         if any(a['name'] == name for a in source.get('assets', [])):
             gh('release', 'download', tag, '--dir', str(out), '--pattern', name)
     expected_sums = {
@@ -151,6 +158,7 @@ def promote():
         # promoting an older dev release that only had the legacy filename.
         shutil.copy2(setup, out / 'CruzDoodelZServerStudio-Setup.exe')
         shutil.copy2(setup, out / 'DZSA-Tools-Setup.exe')
+        shutil.copy2(setup, out / 'ServerLab-Setup.exe')
     files = sorted(p for p in out.iterdir() if p.suffix in ('.exe', '.zip', '.apk'))
     (out / 'SHA256SUMS.txt').write_text(''.join(sha(p) + '  ' + p.name + '\n' for p in files), encoding='utf-8')
     stable = tag.removeprefix('dev-')

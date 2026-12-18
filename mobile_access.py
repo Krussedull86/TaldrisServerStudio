@@ -329,7 +329,7 @@ class Gateway:
             digest = hashlib.sha256(code.encode()).hexdigest()
             invitation = self.pairings.get(digest)
             if not invitation or invitation['expires'] < time.time():
-                raise PermissionError('Pairing invitation expired or invalid. Create a new QR code in DZSA Tools.')
+                raise PermissionError('Pairing invitation expired or invalid. Create a new QR code in ServerLab.')
             if len(self.data['devices']) >= 50:
                 raise PermissionError('Device limit reached.')
             self.pairings.pop(digest)
@@ -364,7 +364,7 @@ class Gateway:
         for device in self.data['devices']:
             if hmac.compare_digest(digest, device['token_hash']) and device['expires'] > time.time():
                 return copy.deepcopy(device)
-        raise PermissionError('Device access expired or revoked. Pair again in DZSA Tools.')
+        raise PermissionError('Device access expired or revoked. Pair again in ServerLab.')
 
     def request(self, token, body):
         # Revocation and command acceptance share a lock. Only explicit, bounded

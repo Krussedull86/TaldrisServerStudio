@@ -68,7 +68,7 @@ class CommunityControls:
         except ValueError:
             return
         d = QDialog(self.studio)
-        d.setWindowTitle('Welcome to DZSA Tools')
+        d.setWindowTitle('Welcome to ServerLab')
         layout = QVBoxLayout(d)
         layout.addWidget(label('Your server workspace', 'title'))
         layout.addWidget(label('Join the community Discord for support, announcements and development discussion.'))
@@ -76,7 +76,7 @@ class CommunityControls:
         show = QCheckBox('Show this welcome at startup')
         show.setChecked(True)
         layout.addWidget(show)
-        layout.addWidget(button('Continue to DZSA Tools', d.accept))
+        layout.addWidget(button('Continue to ServerLab', d.accept))
         d.exec()
         if not show.isChecked():
             self.studio.manager.client.call('community', {'invite': cfg['invite'], 'show_startup': False})

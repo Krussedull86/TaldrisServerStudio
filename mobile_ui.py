@@ -179,7 +179,7 @@ class MobilePage(QScrollArea):
         d = QDialog(self)
         d.setWindowTitle('Pair Android device')
         layout = QVBoxLayout(d)
-        layout.addWidget(label('Scan with DZSA Tools Android • invitation expires in five minutes', 'eyebrow'))
+        layout.addWidget(label('Scan with ServerLab for Android • invitation expires in five minutes', 'eyebrow'))
         qr = qrcode.QRCode(border=4, error_correction=qrcode.constants.ERROR_CORRECT_M)
         qr.add_data(raw)
         qr.make(fit=True)

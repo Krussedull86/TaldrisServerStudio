@@ -81,7 +81,7 @@ def install(profile):
     temp.replace(config)
     mod = dict(
         folder='@CDSTelemetry',
-        title='DZSA Tools Telemetry',
+        title='ServerLab Telemetry',
         id='',
         source='local',
         path=str(target),

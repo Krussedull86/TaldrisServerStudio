@@ -1,4 +1,4 @@
-"""DZSA Tools — native Qt desktop interface."""
+"""ServerLab — native Qt desktop interface."""
 
 from release_info import VERSION
 import sys
@@ -163,7 +163,7 @@ class MapView(QGraphicsView):
 class Studio(QMainWindow):
     def __init__(self, home=None):
         super().__init__()
-        self.setWindowTitle('DZSA Tools • ' + VERSION)
+        self.setWindowTitle('ServerLab • ' + VERSION)
         self.resize(1440, 940)
         self.setMinimumSize(900, 600)
         self.events = queue.Queue()
@@ -253,7 +253,7 @@ class Studio(QMainWindow):
         try:
             return fn()
         except Exception as e:
-            QMessageBox.warning(self, 'DZSA Tools', str(e))
+            QMessageBox.warning(self, 'ServerLab', str(e))
 
     def action(self, fn):
         return lambda: self.guard(fn)
@@ -619,7 +619,7 @@ class Studio(QMainWindow):
             self.config_source = path.read_text('utf-8') if path.exists() else None
             self.editor.setPlainText(
                 self.config_source
-                or 'hostname = "Taldris DayZ";\nmaxPlayers = 40;\nverifySignatures = 2;\nforceSameBuild = 1;\nclass Missions { class DayZ { template = "dayzOffline.chernarusplus"; }; };\n'
+                or 'hostname = "ServerLab DayZ";\nmaxPlayers = 40;\nverifySignatures = 2;\nforceSameBuild = 1;\nclass Missions { class DayZ { template = "dayzOffline.chernarusplus"; }; };\n'
             )
 
     def save_config(self):

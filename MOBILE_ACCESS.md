@@ -1,4 +1,4 @@
-# DZSA Tools Android access — 0.11.1 development release
+# ServerLab Android access — 0.11.1 development release
 
 The Windows background agent can expose a **separate opt-in HTTPS gateway** on TCP 8788 (configurable). Android uses this gateway, not the loopback owner API or a raw RCon connection. The Windows program and Android app are now named DZSA Tools. Windows installations and API identities are preserved. The first Android prototype may require one uninstall/re-pair because its signing key was not persisted correctly.
 

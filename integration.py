@@ -249,7 +249,7 @@ class IntegratedStudio(Studio):
         self.workshop_results = []
         self.lookup_seq = 0
         super().__init__(home)
-        self.setWindowTitle('DZSA Tools • ' + VERSION)
+        self.setWindowTitle('ServerLab • ' + VERSION)
         self.steam = SteamSession(self.manager, self)
         self.steam.output.connect(self.terminal_output)
         self.steam.completed.connect(self.steam_done)
