@@ -203,7 +203,8 @@ modded class MissionServer
         super.OnUpdate(timeslice);
         if (!GetGame().IsServer() || !m_CDSConfig || !m_CDSConfig.Enabled || m_CDSConfig.BridgeId == "")
             return;
-        if (timeslice <= 0)
+        // Most server frames take under 1 ms and arrive as 0 here; they still count as frames.
+        if (timeslice < 0)
             return;
         if (m_CDSConfig.AllowCommands)
         {
