@@ -1,5 +1,7 @@
 """English performance controls and lightweight local game analytics views."""
 
+import time
+
 from PySide6.QtCore import QTimer, QRectF
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
@@ -12,6 +14,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QSpinBox,
     QCheckBox,
+    QLineEdit,
     QTableWidget,
     QTableWidgetItem,
     QHeaderView,
@@ -306,6 +309,35 @@ class AnalyticsPage(QWidget):
         self.loot_table.setEditTriggers(QTableWidget.NoEditTriggers)
         ll.addWidget(self.loot_table)
         tabs.addTab(loot, 'Loot samples')
+        events = QWidget()
+        el = QVBoxLayout(events)
+        self.event_note = label('Events appear when the server runs the current server mod.', 'muted')
+        el.addWidget(self.event_note)
+        self.event_table = QTableWidget(0, 4)
+        self.event_table.setHorizontalHeaderLabels(['Event', 'From', 'Count', 'Latest'])
+        self.metric_table = QTableWidget(0, 3)
+        self.metric_table.setHorizontalHeaderLabels(['Value from a mod', 'From', 'Now'])
+        for table in (self.event_table, self.metric_table):
+            table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+            table.setEditTriggers(QTableWidget.NoEditTriggers)
+            table.verticalHeader().hide()
+        el.addWidget(self.event_table, 2)
+        el.addWidget(self.metric_table, 1)
+        send = QHBoxLayout()
+        self.command = QComboBox()
+        self.command.setMinimumWidth(180)
+        self.argument = QLineEdit()
+        self.argument.setMaxLength(200)
+        self.argument.setPlaceholderText('Argument. overcast and fog take 0 to 1')
+        self.send_button = button('Send command', lambda: studio.guard(self.send_command))
+        send.addWidget(label('Server mod command'))
+        send.addWidget(self.command)
+        send.addWidget(self.argument, 1)
+        send.addWidget(self.send_button)
+        el.addLayout(send)
+        self.command_note = label('', 'muted')
+        el.addWidget(self.command_note)
+        tabs.addTab(events, 'Events && mod API')
         config = QWidget()
         cl = QVBoxLayout(config)
         form = QFormLayout()
@@ -317,6 +349,10 @@ class AnalyticsPage(QWidget):
         form.addRow('Player names', self.names)
         self.scan = QCheckBox('Sample one player area every 15 seconds')
         form.addRow('Ground loot / nearby infected / vehicles', self.scan)
+        self.events = QCheckBox('Collect deaths, shots, base building and events from other mods')
+        form.addRow('Events', self.events)
+        self.commands = QCheckBox('Let ServerLab send commands to the server mods')
+        form.addRow('Commands', self.commands)
         self.interval = PerformancePage.spin(2, 60)
         form.addRow('Snapshot interval, seconds', self.interval)
         self.radius = PerformancePage.spin(25, 200)
@@ -353,6 +389,8 @@ class AnalyticsPage(QWidget):
         self.collect.setChecked(s['collect_players'])
         self.names.setChecked(s['collect_names'])
         self.scan.setChecked(s['scan_loot'])
+        self.events.setChecked(s['collect_events'])
+        self.commands.setChecked(s['allow_commands'])
         self.interval.setValue(s['interval'])
         self.radius.setValue(s['loot_radius'])
         self.retention.setValue(s['retention_days'])
@@ -366,6 +404,8 @@ class AnalyticsPage(QWidget):
             collect_players=self.collect.isChecked(),
             collect_names=self.names.isChecked(),
             scan_loot=self.scan.isChecked(),
+            collect_events=self.events.isChecked(),
+            allow_commands=self.commands.isChecked(),
             loot_radius=self.radius.value(),
             retention_days=self.retention.value(),
             low_fps=self.low.value(),
@@ -385,6 +425,54 @@ class AnalyticsPage(QWidget):
             description='Telemetry bridge',
         )
 
+    def send_command(self):
+        name = self.command.currentText()
+        if not name:
+            raise ValueError('Choose a command first.')
+        self.command_note.setText('Sending ' + name + '…')
+        job = self.studio.manager.enqueue(
+            'mod_command', self.studio.p, dict(name=name, argument=self.argument.text().strip())
+        )
+
+        self.studio.run_task(
+            lambda: self.studio.manager.wait_job(job),
+            lambda result: self.command_note.setText(str(result)),
+            description='Server mod command',
+        )
+
+    def show_events(self, data, sample):
+        events = data.get('events') or {}
+        rows = events.get('totals', [])
+        self.event_table.setRowCount(len(rows))
+        for row, item in enumerate(rows):
+            at = time.strftime('%d.%m %H:%M', time.localtime(item['last']))
+            for column, text in enumerate((item['name'], item['source'], str(item['count']), at)):
+                self.event_table.setItem(row, column, QTableWidgetItem(text))
+        metrics = (sample or {}).get('metrics', [])
+        self.metric_table.setVisible(bool(metrics))
+        self.metric_table.setRowCount(len(metrics))
+        for row, item in enumerate(metrics):
+            for column, text in enumerate((item['name'], item['source'], f'{item["value"]:g}')):
+                self.metric_table.setItem(row, column, QTableWidgetItem(text))
+        if sample and not sample.get('api'):
+            note = 'The server runs an older server mod. Stop it, install the mod again and start it to get events.'
+        elif rows:
+            note = 'Counted in the chosen period. Choose a map layer under Map & markers to see where. No names are stored.'
+        else:
+            note = 'No events in this period.'
+        if events.get('dropped'):
+            note += f' {events["dropped"]} events were skipped because too many came at once.'
+        self.event_note.setText(note)
+        allowed = bool(sample and sample.get('commands_allowed'))
+        names = sample['commands'] if allowed else []
+        if [self.command.itemText(i) for i in range(self.command.count())] != names:
+            self.command.clear()
+            self.command.addItems(names)
+        for widget in (self.command, self.argument, self.send_button):
+            widget.setEnabled(allowed)
+        if sample and not allowed:
+            self.command_note.setText('Commands are off. Turn them on under Collection settings.')
+
     def poll(self):
         if self.busy or not hasattr(self.studio, 'p'):
             return
@@ -393,6 +481,8 @@ class AnalyticsPage(QWidget):
         self.busy = True
         key = self.studio.p['id']
         hours = [1, 6, 24][self.window.currentIndex()]
+        workbench = getattr(self.studio, 'workbench', None)
+        layer = workbench.event_layer.currentData() if workbench else ''
 
         def ready(data):
             self.busy = False
@@ -405,7 +495,7 @@ class AnalyticsPage(QWidget):
 
         before = set(self.studio.tasks)
         self.studio.run_task(
-            lambda: self.studio.manager.client.call('analytics', {'server': key, 'hours': hours}),
+            lambda: self.studio.manager.client.call('analytics', {'server': key, 'hours': hours, 'layer': layer}),
             ready,
             description='Analytics',
         )
@@ -434,6 +524,7 @@ class AnalyticsPage(QWidget):
             )
         )
 
+        self.show_events(data, s)
         for chart in (self.fps_chart, self.ram_chart, self.cpu_chart):
             chart.rows = data.get('history', [])
             chart.update()

@@ -448,6 +448,7 @@ class HostEngine:
             'ban',
             'unban',
             'program_status',
+            'mod_command',
         }:
             thread = threading.Thread(target=self.perform, args=(job, params or {}, key), daemon=True)
             self.fast_threads = [t for t in self.fast_threads if t.is_alive()]
@@ -535,9 +536,9 @@ class HostEngine:
         if action == 'dzsa_check':
             if not self.manager.running(p):
                 raise ValueError('Start the server before checking DZSA.')
-            from dzsa_check import endpoint
+            from dzsa_check import query_port
 
-            endpoint(p)
+            query_port(p)
             if not p.get('query_enabled', True):
                 raise ValueError('Enable Steam query monitoring before checking DZSA.')
             self.dzsa.update(p, True, self.manager.launches.get(p['id'], {}), self.health.get(p['id'], {}), manual=True)
@@ -668,6 +669,15 @@ class HostEngine:
                 self.editable(p)
                 result = install(p)
                 self.manager.save()
+            return result
+        if action == 'mod_command':
+            from mod_bridge import send
+
+            if not self.manager.running(p):
+                raise ValueError('Start the server before sending a command.')
+            name = str(params.get('name', ''))
+            result = send(p, self.analytics.status(p).get('sample'), name, params.get('argument', ''))
+            self.log(p['name'] + ': server mod command ' + name + ' • ' + result)
             return result
         if action == 'analytics':
             result = self.analytics.query(p, params.get('hours', 1))

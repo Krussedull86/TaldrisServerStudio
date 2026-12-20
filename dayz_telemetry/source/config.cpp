@@ -15,9 +15,20 @@ class CfgMods
         dir="CDSTelemetry";
         name="CDS Telemetry";
         type="mod";
-        dependencies[]={"Mission"};
+        defines[]={"SERVERLAB_API"};
+        dependencies[]={"Game","World","Mission"};
         class defs
         {
+            class gameScriptModule
+            {
+                value="";
+                files[]={"CDSTelemetry/scripts/3_Game"};
+            };
+            class worldScriptModule
+            {
+                value="";
+                files[]={"CDSTelemetry/scripts/4_World"};
+            };
             class missionScriptModule
             {
                 value="";

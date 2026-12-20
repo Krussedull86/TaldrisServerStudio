@@ -1,4 +1,4 @@
-// Server-only, read-only telemetry. No RPCs, Discord tokens or game-state writes.
+// Server-only bridge. Data goes out as files; commands come in only when AllowCommands is on.
 class CDSModConfig
 {
     string BridgeId;
@@ -8,6 +8,32 @@ class CDSModConfig
     bool CollectNames = false;
     bool ScanLoot = false;
     int LootRadius = 75;
+    bool CollectEvents = true;
+    bool AllowCommands = false;
+};
+class CDSEventBatch
+{
+    int CDSSchema = 1;
+    string CDSBridgeId;
+    string CDSSession;
+    int CDSBatch;
+    float CDSUptime;
+    int CDSDropped;
+    ref array<ref ServerLabEvent> CDSEvents = new array<ref ServerLabEvent>;
+};
+class CDSCommand
+{
+    string CDSBridgeId;
+    string CDSId;
+    string CDSCommandName;
+    string CDSArgument;
+};
+class CDSCommandResult
+{
+    string CDSBridgeId;
+    string CDSId;
+    bool CDSDone;
+    string CDSText;
 };
 class CDSPlayerSample
 {
@@ -50,6 +76,11 @@ class CDSSnapshot
     int CDSInfected;
     int CDSVehicles;
     bool CDSLootTruncated;
+    int CDSApiVersion = 1;
+    bool CDSCommandsAllowed;
+    ref array<string> CDSCommands = new array<string>;
+    ref array<ref ServerLabMetric> CDSMetrics = new array<ref ServerLabMetric>;
+    ref array<ref ServerLabVehicle> CDSVehicleList = new array<ref ServerLabVehicle>;
 };
 modded class MissionServer
 {
@@ -67,6 +98,8 @@ modded class MissionServer
     protected int m_CDSInfected;
     protected int m_CDSVehicles;
     protected bool m_CDSTruncated;
+    protected int m_CDSBatch;
+    protected float m_CDSCommandWait;
 
     override void OnInit()
     {
@@ -82,6 +115,87 @@ modded class MissionServer
         m_CDSConfig.IntervalSeconds = Math.Clamp(m_CDSConfig.IntervalSeconds, 2, 60);
         m_CDSConfig.LootRadius = Math.Clamp(m_CDSConfig.LootRadius, 25, 200);
         m_CDSSession = Math.RandomInt(1, 2000000000).ToString();
+        bool active = m_CDSConfig.Enabled && m_CDSConfig.CollectEvents;
+        ServerLabApi.SetActive(active);
+        ServerLabApi.RegisterCommand("ping");
+        ServerLabApi.RegisterCommand("overcast");
+        ServerLabApi.RegisterCommand("fog");
+        // A command left from before the start must not run now.
+        DeleteFile("$profile:CDSTelemetry/command.json");
+        Print("[CDS Telemetry] ServerLab API " + ServerLabApi.VERSION.ToString() + " loaded. Events: " + active.ToString() + ", commands: " + m_CDSConfig.AllowCommands.ToString());
+    }
+
+    override void InvokeOnConnect(PlayerBase player, PlayerIdentity identity)
+    {
+        super.InvokeOnConnect(player, identity);
+        if (player)
+            ServerLabApi.Event("game", "player_connect", player.GetPosition());
+    }
+
+    override void InvokeOnDisconnect(PlayerBase player)
+    {
+        if (player)
+            ServerLabApi.Event("game", "player_disconnect", player.GetPosition());
+        super.InvokeOnDisconnect(player);
+    }
+
+    protected void CDSWriteEvents()
+    {
+        CDSEventBatch batch = new CDSEventBatch;
+        batch.CDSDropped = ServerLabApi.TakeEvents(batch.CDSEvents, 200);
+        if (batch.CDSEvents.Count() == 0)
+            return;
+        m_CDSBatch++;
+        batch.CDSBridgeId = m_CDSConfig.BridgeId;
+        batch.CDSSession = m_CDSSession;
+        batch.CDSBatch = m_CDSBatch;
+        batch.CDSUptime = GetGame().GetTickTime();
+        string error;
+        // A ring of files: bounded on disk, and the reader can be away for a while without losing events.
+        string output = "$profile:CDSTelemetry/events" + (m_CDSBatch % 120).ToString() + ".json";
+        if (!JsonFileLoader<CDSEventBatch>.SaveFile(output, batch, error))
+            Print("[CDS Telemetry] Event write failed: " + error);
+    }
+
+    protected void CDSReadCommand()
+    {
+        string file = "$profile:CDSTelemetry/command.json";
+        if (!FileExist(file))
+            return;
+        CDSCommand command = new CDSCommand;
+        string error;
+        bool loaded = JsonFileLoader<CDSCommand>.LoadFile(file, command, error);
+        // Deleted before it runs, so a command that fails can never repeat.
+        if (!DeleteFile(file) || !loaded || command.CDSBridgeId != m_CDSConfig.BridgeId)
+            return;
+        CDSCommandResult result = new CDSCommandResult;
+        result.CDSBridgeId = command.CDSBridgeId;
+        result.CDSId = command.CDSId;
+        if (!ServerLabApi.IsRegistered(command.CDSCommandName))
+            result.CDSText = "Unknown command.";
+        else
+        {
+            Print("[CDS Telemetry] Command: " + command.CDSCommandName);
+            result.CDSDone = true;
+            result.CDSText = "Sent to the server mods.";
+            float value = Math.Clamp(command.CDSArgument.ToFloat(), 0, 1);
+            if (command.CDSCommandName == "ping")
+                result.CDSText = "ServerLab API " + ServerLabApi.VERSION.ToString();
+            else if (command.CDSCommandName == "overcast")
+            {
+                GetGame().GetWeather().GetOvercast().Set(value, 60, 600);
+                result.CDSText = "Overcast changes to " + value.ToString() + " within a minute.";
+            }
+            else if (command.CDSCommandName == "fog")
+            {
+                GetGame().GetWeather().GetFog().Set(value, 60, 600);
+                result.CDSText = "Fog changes to " + value.ToString() + " within a minute.";
+            }
+            else
+                ServerLabApi.OnCommand().Invoke(command.CDSCommandName, command.CDSArgument);
+        }
+        if (!JsonFileLoader<CDSCommandResult>.SaveFile("$profile:CDSTelemetry/result.json", result, error))
+            Print("[CDS Telemetry] Result write failed: " + error);
     }
 
     override void OnUpdate(float timeslice)
@@ -89,8 +203,18 @@ modded class MissionServer
         super.OnUpdate(timeslice);
         if (!GetGame().IsServer() || !m_CDSConfig || !m_CDSConfig.Enabled || m_CDSConfig.BridgeId == "")
             return;
-        if (timeslice <= 0)
+        // Most server frames take under 1 ms and arrive as 0 here; they still count as frames.
+        if (timeslice < 0)
             return;
+        if (m_CDSConfig.AllowCommands)
+        {
+            m_CDSCommandWait += timeslice;
+            if (m_CDSCommandWait >= 1)
+            {
+                m_CDSCommandWait = 0;
+                CDSReadCommand();
+            }
+        }
         m_CDSWindow += timeslice;
         m_CDSFrames++;
         if (timeslice > m_CDSPeak)
@@ -100,6 +224,7 @@ modded class MissionServer
         if (m_CDSWindow < m_CDSConfig.IntervalSeconds)
             return;
         CDSWriteSnapshot();
+        CDSWriteEvents();
         m_CDSWindow = 0;
         m_CDSFrames = 0;
         m_CDSPeak = 0;
@@ -166,6 +291,10 @@ modded class MissionServer
             sample.CDSVehicles = m_CDSVehicles;
             sample.CDSLootTruncated = m_CDSTruncated;
         }
+        sample.CDSCommandsAllowed = m_CDSConfig.AllowCommands;
+        ServerLabApi.CopyCommands(sample.CDSCommands);
+        ServerLabApi.CopyMetrics(sample.CDSMetrics);
+        ServerLabApi.CopyVehicles(sample.CDSVehicleList, 300);
         string error;
         string output = "$profile:CDSTelemetry/snapshot" + (m_CDSSequence % 2).ToString() + ".json";
         // Alternating files allow the reader to retain the other complete sample.

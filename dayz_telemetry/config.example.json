@@ -5,5 +5,7 @@
   "CollectPlayers": true,
   "CollectNames": false,
   "ScanLoot": false,
-  "LootRadius": 75
+  "LootRadius": 75,
+  "CollectEvents": true,
+  "AllowCommands": false
 }

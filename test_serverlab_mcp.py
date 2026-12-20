@@ -203,6 +203,19 @@ class ConnectorTests(unittest.TestCase):
         for kind in ('script', 'error'):
             self.assertEqual(self.use('read_log', server='one', log=kind)['text'], kind + ' text')
 
+    def test_activity_has_totals_but_no_places(self):
+        sample = dict(
+            api=1, metrics=[dict(source='econ', name='money', value=5)], vehicles=[dict(type='Car', x=1, z=2)]
+        )
+        events = dict(totals=[dict(source='game', type='shot', name='Shots fired', count=3, last=1.7e9)], dropped=0)
+        self.engine.analytics.query = lambda p, hours: dict(
+            hours=hours, status=dict(connected=True, sample=sample), events=events, heat=[dict(x=1)], layer=[]
+        )
+        self.pair()
+        answer = self.use('server_activity', server='one')
+        self.assertEqual((answer['totals'][0]['count'], answer['vehicles'], answer['metrics'][0]['value']), (3, 1, 5))
+        self.assertNotIn('"x"', json.dumps(answer))
+
     def test_phones_cannot_ask_for_errors(self):
         token = self.post('/v1/pair', dict(code=self.invite()['code'], name='Phone'))[1]['result']['token']
         self.assertNotEqual(self.post('/v1/request', dict(method='errors', server='one'), token)[0], 200)

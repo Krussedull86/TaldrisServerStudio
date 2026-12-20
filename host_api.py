@@ -105,7 +105,7 @@ class AgentAPI:
             return hardware()
         if method == 'analytics':
             p = e.profile(params['server'])
-            result = e.analytics.query(p, params.get('hours', 1))
+            result = e.analytics.query(p, params.get('hours', 1), str(params.get('layer', ''))[:40])
             if not e.manager.running(p):
                 result['status'].update(connected=False, sample=None, message='Server stopped')
             return result
