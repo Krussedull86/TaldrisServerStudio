@@ -385,13 +385,19 @@ class Gateway:
                 result = self.engine.analytics.query(p, 1)
                 # Mobile telemetry is aggregate only; no positions, names or loot.
                 return dict(history=result['history'], hours=1)
-            if method in ('report', 'log'):
+            if method in ('report', 'log', 'errors'):
                 if 'monitor' not in device['scopes']:
                     raise PermissionError('This device cannot read logs.')
-                from server_report import read_log, report
+                from server_report import find_errors, read_log, report
 
                 if method == 'report':
                     return report(p, self.engine.snapshot()['runtime'].get(p['id'], {}))
+                if method == 'errors':
+                    result = find_errors(p)
+                    for item in (*result['problems'], result['latest_crash_log'] or {}):
+                        if 'text' in item:
+                            item['text'] = self.engine.redact(item['text'])
+                    return result
                 result = read_log(p, body.get('kind'), body.get('lines', 100), body.get('search', ''))
                 return {**result, 'text': self.engine.redact(result['text'])}
             if method == 'action':

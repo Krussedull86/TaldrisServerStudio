@@ -23,11 +23,6 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
-import androidx.work.Constraints;
-import androidx.work.ExistingPeriodicWorkPolicy;
-import androidx.work.NetworkType;
-import androidx.work.PeriodicWorkRequest;
-import androidx.work.WorkManager;
 import com.google.zxing.integration.android.IntentIntegrator;
 import com.google.zxing.integration.android.IntentResult;
 import java.util.Collections;
@@ -36,7 +31,6 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -109,6 +103,7 @@ public final class MainActivity extends Activity {
         super.onPause();
         foreground = false;
         handler.removeCallbacks(refreshLoop);
+        StatusWidget.redraw(this); // the app may have fetched a newer status, or forgotten a PC
     }
 
     @Override
@@ -595,16 +590,11 @@ public final class MainActivity extends Activity {
             vault.put("monitor", on);
             Vault.write(this, vault);
         }
-        if (!on) {
-            WorkManager.getInstance(this).cancelUniqueWork("cds-monitor");
-            return;
-        }
+        MonitorWorker.schedule(this);
+        if (!on) return;
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 44);
         }
-        Constraints online = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
-        PeriodicWorkRequest task = new PeriodicWorkRequest.Builder(MonitorWorker.class, 15, TimeUnit.MINUTES).setConstraints(online).build();
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork("cds-monitor", ExistingPeriodicWorkPolicy.UPDATE, task);
     }
 
     @Override

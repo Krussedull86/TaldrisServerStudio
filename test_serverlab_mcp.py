@@ -126,6 +126,44 @@ class ConnectorTests(unittest.TestCase):
         self.assertIn('lines', self.use('read_log', server='one', log='rpt', lines=5000))
         self.assertIn('Choose a log', self.use('read_log', server='one', log='../serverDZ.cfg'))
 
+    def test_errors_are_grouped_and_new_ones_stand_out(self):
+        old = "10:00:01.100 ANIMATION (E): Can't load a.xml\n"
+        self.write('error_2026-01-01_10-00-00.log', old, age=900)
+        new = (
+            "11:00:01.100 ANIMATION (E): Can't load a.xml\n"
+            '11:00:02.100  SCRIPT    (E): NULL pointer to instance\nClass: \'Foo\'\n@mod/scripts/foo.c:12\n'
+            '11:00:03.100 ENGINE       : all fine\n'
+            '11:00:09.100  SCRIPT    (E): NULL pointer to instance\nClass: \'Foo\'\n@mod/scripts/foo.c:12\n'
+            '11:00:10.100 NETWORK   (W): slow answer from 10.1.2.3:2302\n'
+        )
+        self.write('error_2026-01-01_11-00-00.log', new)
+        self.write('DayZServer_x64_2026-01-01_11-00-00.RPT', new)
+        self.write(
+            'crash_2026-01-01_10-30-00.log', '-----\nold one\n-----\nUnhandled exception\nReason: Access violation\n'
+        )
+        self.pair()
+        answer = self.use('find_errors', server='one')
+        self.assertEqual((answer['errors'], answer['warnings']), (2, 1))
+        first = answer['problems'][0]
+        self.assertEqual(
+            (first['count'], first['new'], first['first'], first['last']), (2, True, '11:00:02', '11:00:09')
+        )
+        self.assertIn('foo.c:12', first['text'])
+        self.assertFalse(answer['problems'][1]['new'])
+        self.assertNotIn('10.1.2.3', json.dumps(answer))
+        self.assertEqual(answer['latest_crash_log']['text'], 'Unhandled exception\nReason: Access violation')
+
+    def test_error_and_script_logs_are_told_apart(self):
+        self.write('script_2026-01-01_11-00-00.log', 'script text', age=5)
+        self.write('error_2026-01-01_11-00-00.log', 'error text')
+        self.pair()
+        for kind in ('script', 'error'):
+            self.assertEqual(self.use('read_log', server='one', log=kind)['text'], kind + ' text')
+
+    def test_phones_cannot_ask_for_errors(self):
+        token = self.post('/v1/pair', dict(code=self.invite()['code'], name='Phone'))[1]['result']['token']
+        self.assertNotEqual(self.post('/v1/request', dict(method='errors', server='one'), token)[0], 200)
+
     def test_large_log_reads_only_the_end(self):
         self.pair()
         self.write('big.RPT', 'x' * 79 + '\n' + ('y' * 79 + '\n') * 10000 + 'last\n')
