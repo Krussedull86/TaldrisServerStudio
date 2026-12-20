@@ -6,7 +6,7 @@ Development is published on `dev`. Stable promotion is a separate, deliberate ac
 
 ## Development releases
 
-A normal code push to `dev` runs Linux/Windows checks, builds the Windows executable, packages it and publishes a prerelease such as `dev-v0.9.3.b30`. Normal pushes do not change stable. A commit explicitly marked `[build only]` skips the automated test steps while still building and publishing; current releases use that mode at the user's request. `[skip ci]` prevents the build entirely and therefore cannot produce a downloadable application update.
+A normal code push to `dev` runs Linux/Windows checks, builds the Windows executable, packages it and publishes a prerelease such as `dev-v0.9.3.b30`. Normal pushes do not change stable. Tests and smoke checks always run; a failing test stops the release. `[skip ci]` prevents the build entirely and therefore cannot produce a downloadable application update.
 
 Source belongs at the repository root: `app.py`, `requirements.txt` and `.github/` are direct children. Keep the publishing workflow on the default branch so manual stable promotion is available. GitHub Actions must be enabled and the publishing job must be allowed to write repository contents. Workflows use the built-in `GITHUB_TOKEN`; do not embed personal tokens in source.
 
@@ -14,10 +14,10 @@ Only application source/resources are published. Do not commit personal settings
 
 ## Package contents
 
-The Windows build embeds the CDS icon, local assets, loot editor/map templates and console dependencies. Packaging creates:
+The Windows build embeds the application icon, local assets, loot editor/map templates and console dependencies. Packaging creates:
 
 - `TaldrisServerStudio-Windows.zip`, containing the application and English usage instructions.
-- `CruzDoodelZServerStudio-Setup.exe`, plus the compatible legacy installer filename.
+- `ServerLab-Setup.exe`, plus the legacy installer filenames older versions expect.
 - `build.json`, with version, build, ZIP filename, byte size and SHA-256.
 - `SHA256SUMS.txt`.
 

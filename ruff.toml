@@ -1,0 +1,25 @@
+# ServerLab code style. Run: .venv\Scripts\ruff format . ; .venv\Scripts\ruff check .
+target-version = "py312"
+line-length = 120
+extend-exclude = ["loot_web", "android", "dayz_telemetry", "loot_maps"]
+
+[lint]
+# Real-bug rules first: pyflakes (F), pycodestyle errors (E), bugbear (B).
+select = ["E", "F", "B", "W"]
+ignore = [
+    "E501",  # long string literals stay readable; the formatter handles code lines
+    "E402",  # lazy imports inside functions are intentional (start-up speed, optional Windows modules)
+    "E731",  # small lambdas are used as Qt callbacks
+    "E741",  # short names like l in layout code
+    "B008",
+    "B023",  # Qt callbacks bind loop variables via default arguments
+    "B028",
+    "B904",  # TODO: chain exceptions with `from` when touching these error paths
+    "B905",
+]
+
+[lint.per-file-ignores]
+"test_*.py" = ["F841"]  # tests keep QApplication references alive on purpose
+
+[format]
+quote-style = "preserve"

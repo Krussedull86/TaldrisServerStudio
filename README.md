@@ -1,4 +1,4 @@
-# DZSA Tools
+# ServerLab – for DayZ
 
 A Windows desktop application for installing, configuring and managing DayZ servers. The interface, application messages, Discord commands and bundled user guides are in English.
 
@@ -14,7 +14,7 @@ A Windows desktop application for installing, configuring and managing DayZ serv
 
 ## Download and launch
 
-Download a Windows installer or ZIP from [Releases](https://github.com/Krussedull86/TaldrisServerStudio/releases). The packaged EXE does not require Python. Use `DZSA-Tools-Setup.exe` for installation, or extract the ZIP and run `TaldrisServerStudio.exe`.
+Download a Windows installer or ZIP from [Releases](https://github.com/Krussedull86/TaldrisServerStudio/releases). The packaged EXE does not require Python. Use `ServerLab-Setup.exe` for installation, or extract the ZIP and run `TaldrisServerStudio.exe`.
 
 For source-code use, install Python 3.12 or newer and run `START.bat`. The first launch creates a local virtual environment and installs dependencies. `BUILD_EXE.bat` creates `dist/TaldrisServerStudio.exe` on Windows.
 
@@ -27,9 +27,13 @@ For source-code use, install Python 3.12 or newer and run `START.bat`. The first
 
 ## Releases
 
-Pushes to `dev` build a Windows prerelease. Normal runs also execute automated checks. Commits explicitly marked `[build only]` skip test steps, as requested for the current publishing workflow. `[skip ci]` prevents building and therefore does not create an application update.
+Pushes to `dev` build a Windows prerelease. Every run executes the automated tests and smoke checks before anything is published; a failing test stops the release. `[skip ci]` prevents building and therefore does not create an application update.
 
 Stable is promoted manually from an exact dev tag, using the same verified Windows package. A push to `main` does not publish stable. See the publishing guide for details.
+
+## Name
+
+ServerLab was previously published as Taldris Server Studio, CruzDoodelZ Server Studio and DZSA Tools. Upgrades keep working: the repository, `TaldrisServerStudio.exe`, the data folder, the Windows service and firewall groups keep their technical names, and old shortcuts are replaced by ServerLab shortcuts on the next install.
 
 ## Current changes
 
@@ -46,7 +50,12 @@ For development checks:
 ```sh
 python -m pip install -r requirements.txt
 python -m unittest discover -v
+python -m pip install ruff==0.14.10
+ruff format .
+ruff check .
 ```
+
+CI rejects code that is not formatted with ruff or has lint errors (see `ruff.toml`).
 
 The application does not provide live player positions without an additional integration, configure router/NAT rules, automatically resolve every mod dependency, or perform automatic world wipes.
 
