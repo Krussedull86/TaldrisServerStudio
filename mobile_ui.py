@@ -91,7 +91,16 @@ class MobilePage(QScrollArea):
         layout.addWidget(box)
         box, c = card(
             'Connect an AI assistant',
-            'Let an assistant on this or another machine look after the servers selected above. It can read status, mods, crash files and logs, but never start, stop or change anything.',
+            'Let an assistant on this or another machine look after the servers selected above. It can read status, mods, crash files and logs. It never changes files or settings, and never talks to players.',
+        )
+        self.assistant_control = QCheckBox('Also let it start, stop and restart these servers')
+        c.addWidget(self.assistant_control)
+        c.addWidget(
+            label(
+                'The assistant is told to ask you before every start, stop or restart. Stop and restart always '
+                'use an announced countdown. Leave this off for read only.',
+                'muted',
+            )
         )
         row = QHBoxLayout()
         row.addWidget(button('Save connector file…', lambda: studio.guard(self.save_connector)))
@@ -201,7 +210,8 @@ class MobilePage(QScrollArea):
 
     def pair_assistant(self):
         servers = [key for key, b in self.boxes.items() if b.isChecked()]
-        self.call('mobile_pair', dict(servers=servers, scopes=['read', 'monitor']), self.show_assistant)
+        scopes = ['read', 'monitor'] + (['control'] if self.assistant_control.isChecked() else [])
+        self.call('mobile_pair', dict(servers=servers, scopes=scopes), self.show_assistant)
 
     def show_assistant(self, data):
         raw = json.dumps(data, separators=(',', ':'))

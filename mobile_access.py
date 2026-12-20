@@ -20,7 +20,8 @@ from urllib.parse import urlsplit
 from host_security import atomic_private, protect_file
 
 DEFAULTS = dict(enabled=False, port=8788, public_url='', auto_firewall=True)
-# 'monitor' adds logs, mods and crash files for an AI assistant. It is never combined with commands.
+# 'monitor' adds logs, mods and crash files for an AI assistant. It may add 'control' (start, stop, restart),
+# never 'message': an assistant does not speak to players.
 SCOPES = {'read', 'control', 'message', 'monitor'}
 ACTIONS = {'start': 'control', 'stop': 'control', 'restart': 'control', 'cancel_restart': 'control', 'say': 'message'}
 
@@ -303,8 +304,8 @@ class Gateway:
                 raise ValueError('Choose one or more valid servers.')
             if not isinstance(scopes, list) or not set(scopes) <= SCOPES or 'read' not in scopes:
                 raise ValueError('Read access is required; supported permissions: read, control, message.')
-            if 'monitor' in scopes and set(scopes) != {'read', 'monitor'}:
-                raise ValueError('An AI assistant can only have read access.')
+            if 'monitor' in scopes and set(scopes) not in ({'read', 'monitor'}, {'read', 'monitor', 'control'}):
+                raise ValueError('An AI assistant can read, and optionally start, stop and restart. Nothing else.')
             if len(self.data['devices']) >= 50:
                 raise ValueError('Remove an old paired device first (maximum 50).')
             code = secrets.token_urlsafe(24)
