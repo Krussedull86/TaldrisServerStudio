@@ -312,7 +312,7 @@ class Manager:
                 self.log('Could not start ' + args[0] + ': ' + str(e))
                 raise
             try:
-                record['performance'] = self.performance.apply(p, proc.pid)
+                record['performance'] = self.performance.apply(p, proc.pid, new_process=True)
             except Exception as error:
                 proc.terminate()
                 try:

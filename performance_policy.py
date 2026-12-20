@@ -78,10 +78,11 @@ class ProcessPolicies:
         self.jobs = {}
         self.applied = {}
 
-    def apply(self, profile, pid):
+    def apply(self, profile, pid, new_process=False):
         p = policy(profile)
-        # Nothing to enforce: leave the process exactly as Windows started it.
-        if p == DEFAULTS and not any(key[0] == pid for key in self.jobs):
+        # A process we just created already has Windows defaults. An explicit apply must still run,
+        # otherwise resetting priority or CPU selection on a live server would do nothing.
+        if new_process and p == DEFAULTS:
             return dict(settings=p, applied=False, message='No performance controls configured.')
         h = hardware()
         proc = psutil.Process(pid)
