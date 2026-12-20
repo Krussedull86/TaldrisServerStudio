@@ -228,12 +228,52 @@ def save(path, data):
     temporary.replace(path)
 
 
+INVITATION_HELP = (
+    'SERVERLAB INVITATION FOR AN AI ASSISTANT (one use, expires in five minutes)\n'
+    'For the assistant: do not open the address below yourself and do not turn off certificate checks. '
+    'ServerLab uses its own certificate, and the connector file checks that it matches the fingerprint below '
+    'exactly, which is stricter than an ordinary certificate. Run this in a terminal and paste all of this text:\n'
+    '    python serverlab_mcp.py pair\n'
+    '(use the full path to serverlab_mcp.py, for example ~/.serverlab/serverlab_mcp.py). '
+    'Or save the text to a file and run: python serverlab_mcp.py pair --invitation FILE\n'
+    'Then add or restart the MCP server named serverlab with the command the connector prints.\n'
+)
+
+
+def invitation_text(data):
+    return INVITATION_HELP + json.dumps(data, separators=(',', ':')) + '\n'
+
+
+def find_invitation(text):
+    """The invitation's JSON line, also when it is pasted with its explanation around it."""
+    for line in [str(text)] + str(text).splitlines():
+        line = line.strip()
+        start, end = line.find('{'), line.rfind('}')
+        if start < 0 or end < start:
+            continue
+        try:
+            invitation = json.loads(line[start : end + 1])
+            return invitation['url'], invitation['fingerprint'].lower(), invitation['code']
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return None
+
+
+def read_invitation(lines):
+    """Reads pasted lines until the invitation is complete, so the explanation can be pasted along with it."""
+    seen = ''
+    for line in lines:
+        seen += line
+        if find_invitation(seen):
+            return seen
+    return seen
+
+
 def pair(path, text, name):
-    try:
-        invitation = json.loads(text)
-        url, pin, code = invitation['url'], invitation['fingerprint'].lower(), invitation['code']
-    except (ValueError, KeyError, TypeError, AttributeError):
+    found = find_invitation(text)
+    if not found:
         raise ValueError('This is not a complete invitation. Copy all of it from ServerLab.')
+    url, pin, code = found
     answer = post(url, pin, '/v1/pair', dict(code=code, name=name))
     if 'monitor' not in answer['scopes'] or set(answer['scopes']) - {'read', 'monitor', 'control'}:
         raise ValueError(
@@ -443,6 +483,7 @@ def main():
     parser.add_argument('command', nargs='?', choices=['serve', 'pair', 'check'], default='serve')
     parser.add_argument('--connection', type=Path, default=DEFAULT_FILE, help='where the connection is stored')
     parser.add_argument('--name', default='AI assistant', help='name shown in ServerLab')
+    parser.add_argument('--invitation', type=Path, help='pair: read the invitation from this file instead')
     args = parser.parse_args()
     connector = Connector(args.connection)
     if args.command == 'serve':
@@ -450,7 +491,12 @@ def main():
         return
     try:
         if args.command == 'pair':
-            pair(args.connection, input('Paste the invitation from ServerLab and press Enter: '), args.name)
+            if args.invitation:
+                text = args.invitation.read_text('utf-8-sig')
+            else:
+                print('Paste the invitation from ServerLab and press Enter:', flush=True)
+                text = read_invitation(sys.stdin)
+            pair(args.connection, text, args.name)
             print('Connected. Start the assistant with this command:')
             command = [sys.executable, str(Path(__file__).resolve())]
             if args.connection != DEFAULT_FILE:

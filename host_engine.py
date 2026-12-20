@@ -21,6 +21,7 @@ from process_registry import save_processes
 from rcon_client import server_command
 
 EDITABLE = {
+    'player_log',
     'dzsa_auto_check',
     'dzsa_public_ip',
     'performance',
@@ -136,6 +137,12 @@ class HostEngine:
         from dzsa_check import LauncherChecks
 
         self.dzsa = LauncherChecks(self)
+        from player_book import PlayerBook
+
+        self.players = PlayerBook(self.home)
+        self.player_due = {}
+        self.player_busy = set()
+        self.bans_due = 0
         from companion_programs import CompanionPrograms
 
         self.companions = CompanionPrograms()
@@ -267,6 +274,7 @@ class HostEngine:
         from server_schedule import next_restart
 
         boolean = {
+            'player_log',
             'dzsa_auto_check',
             'auto_firewall',
             'query_enabled',
@@ -459,6 +467,15 @@ class HostEngine:
             'unban',
             'program_status',
             'mod_command',
+            'players_search',
+            'player_detail',
+            'ban_list',
+            'ban_add',
+            'ban_remove',
+            'ban_import',
+            'ban_export',
+            'ban_read_server',
+            'ban_sync',
         }:
             thread = threading.Thread(target=self.perform, args=(job, params or {}, key), daemon=True)
             self.fast_threads = [t for t in self.fast_threads if t.is_alive()]
@@ -536,6 +553,55 @@ class HostEngine:
                     if self.jobs[old]['status'] in ('completed', 'failed'):
                         self.jobs.pop(old, None)
                         (self.home / 'job_results' / (old + '.txt')).unlink(missing_ok=True)
+
+    def sync_bans(self, servers=None):
+        """Writes the ban list to every server's files; running servers reload it and lose banned players."""
+        from rcon_client import config_path
+
+        lines = []
+        for p in self.manager.state['servers']:
+            if servers and p['id'] not in servers:
+                continue
+            try:
+                folder = config_path(p).parent
+                if not folder.is_dir() or not Path(p['root']).is_dir():
+                    lines.append(p['name'] + ': skipped, no server or BattlEye folder.')
+                    continue
+                running = self.manager.running(p)
+                if running:
+                    # BattlEye keeps bans in memory and would write over the file; save its list first.
+                    self.rcon(p, 'writeBans')
+                counts = self.players.write_files(p['id'], folder, p['root'])
+                kicked = 0
+                if running:
+                    self.rcon(p, 'loadBans')
+                    for slot, reason in self.players.to_kick(p['id']):
+                        self.rcon(p, f'kick {slot} {reason or "Banned"}')
+                        kicked += 1
+                lines.append(
+                    f'{p["name"]}: {counts["battleye"]} BattlEye and {counts["dayz"]} DayZ bans'
+                    + (f', live, {kicked} kicked' if running else ', used at next start')
+                )
+            except (OSError, ValueError, TimeoutError) as error:
+                lines.append(p['name'] + ': not updated. ' + str(error)[:200])
+        self.log('Bans • ' + ' | '.join(lines))
+        return '\n'.join(lines)
+
+    def poll_players(self, p):
+        from player_book import parse_players
+
+        try:
+            rows = parse_players(self.rcon(p, 'players'))
+            joined, left = self.players.record(p['id'], rows)
+            if joined or left:
+                self.log(f'{p["name"]}: players {len(rows)} online, {len(joined)} joined, {len(left)} left.')
+            for slot, reason in self.players.to_kick(p['id']):
+                self.rcon(p, f'kick {slot} {reason or "Banned"}')
+                self.log(p['name'] + ': kicked a banned player from slot ' + str(slot) + '.')
+        except (OSError, ValueError, TimeoutError) as error:
+            self.log(p['name'] + ': player log could not read RCon: ' + str(error)[:160])
+        finally:
+            self.player_busy.discard(p['id'])
 
     def rcon(self, p, text):
         with self.rcon_locks.setdefault(p['id'], threading.RLock()):
@@ -618,6 +684,47 @@ class HostEngine:
                 p.pop('shutdown_request', None)
                 self.manager.save()
                 return 'Countdown cancelled.'
+        if action == 'players_search':
+            return self.players.search(params.get('text', ''))
+        if action == 'player_detail':
+            return self.players.detail(params.get('guid', ''))
+        if action == 'ban_list':
+            return self.players.bans(bool(params.get('include_removed')))
+        if action == 'ban_add':
+            servers = params.get('servers', '*')
+            number = self.players.add_ban(
+                params.get('value', ''),
+                params.get('reason', ''),
+                params.get('minutes', 0),
+                servers,
+                params.get('by', 'ServerLab'),
+                params.get('name', ''),
+            )
+            return 'Ban #' + str(number) + ' saved.\n' + self.sync_bans(None if servers == '*' else servers)
+        if action == 'ban_remove':
+            self.players.remove_ban(params.get('ban'), params.get('by', 'ServerLab'))
+            return 'Ban removed.\n' + self.sync_bans()
+        if action == 'ban_import':
+            added, skipped = self.players.import_text(params.get('text', ''), params.get('servers', '*'))
+            return (
+                f'{added} bans imported, {skipped} skipped (already banned, expired or not an ID).\n' + self.sync_bans()
+            )
+        if action == 'ban_export':
+            return self.players.export(params.get('format', 'json'))
+        if action == 'ban_read_server':
+            # Bans made in game or by other tools, taken into ServerLab's list for this server.
+            from rcon_client import config_path
+
+            if self.manager.running(p):
+                self.rcon(p, 'writeBans')
+            text = ''
+            for path in (config_path(p).parent / 'bans.txt', Path(p['root']) / 'ban.txt'):
+                if path.is_file():
+                    text += path.read_text('utf-8-sig', 'replace') + '\n'
+            added, skipped = self.players.import_text(text, [p['id']], 'server files')
+            return f'{added} bans read from {p["name"]}, {skipped} skipped (already in the list or expired).'
+        if action == 'ban_sync':
+            return self.sync_bans()
         if action in ('players', 'bans', 'lock', 'unlock', 'say', 'kick', 'ban', 'unban'):
             text = {'players': 'players', 'bans': 'bans', 'lock': '#lock', 'unlock': '#unlock'}.get(action)
             if action == 'say':
@@ -637,9 +744,17 @@ class HostEngine:
                 )
             if action == 'unban':
                 text = 'removeBan ' + str(max(0, int(params['ban'])))
+            # A ban by player number is also kept in ServerLab's list when the player's GUID is known.
+            known = next((r for r in self.players.online.get(p['id'], []) if r['slot'] == params.get('player')), None)
             result = self.rcon(p, text)
             if action in ('ban', 'unban'):
                 self.rcon(p, 'writeBans')
+            if action == 'ban' and known:
+                try:
+                    minutes = max(0, int(params.get('minutes', 0)))
+                    self.players.add_ban(known['guid'], reason, minutes, [p['id']], 'RCon', known['name'])
+                except ValueError:
+                    pass  # already in the list
             return result or 'RCon confirmed the command.'
         if action in ('program_start', 'program_stop', 'program_restart'):
             with self.manager.lock:
@@ -1534,10 +1649,21 @@ class HostEngine:
                     self.log(p['name'] + ': crash recovery in 30 seconds.')
                 else:
                     self.log(p['name'] + ': crash recovery blocked after 3 attempts in 15 minutes.')
+        if now >= self.bans_due:
+            self.bans_due = now + 300
+            self.players.prune(now)
+            if self.players.expire(now):
+                threading.Thread(target=self.sync_bans, daemon=True, name='ban-expiry').start()
         for p in self.manager.state['servers']:
             key = p['id']
             running = self.manager.running(p)
             request = p.get('shutdown_request')
+            if running and p.get('player_log') and now >= self.player_due.get(key, 0) and key not in self.player_busy:
+                self.player_due[key] = now + 60
+                self.player_busy.add(key)
+                threading.Thread(target=self.poll_players, args=(p,), daemon=True, name='player-log').start()
+            elif not running and key in self.players.online:
+                self.players.stopped(key)
             if running and now >= self.analytics_due.get(key, 0):
                 self.analytics_due[key] = now + 5
                 try:

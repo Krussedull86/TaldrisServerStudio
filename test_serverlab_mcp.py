@@ -149,6 +149,16 @@ class ConnectorTests(unittest.TestCase):
             serverlab_mcp.pair(self.connection, json.dumps(wrong), 'Assistant')
         serverlab_mcp.pair(self.connection, json.dumps(invitation), 'Assistant')  # the code was not used up
 
+    def test_invitation_pasted_with_its_explanation(self):
+        text = serverlab_mcp.invitation_text(self.invitation())
+        self.assertIn('do not turn off certificate checks', text)
+        pasted = serverlab_mcp.read_invitation(iter(text.splitlines(keepends=True) + ['never read\n']))
+        self.assertNotIn('never read', pasted)
+        serverlab_mcp.pair(self.connection, 'Here it is:\n' + pasted + '\nThanks', 'Assistant')
+        self.assertTrue(self.connection.exists())
+        with self.assertRaisesRegex(ValueError, 'not a complete invitation'):
+            serverlab_mcp.pair(self.connection, 'SERVERLAB INVITATION {"url": "x"}', 'Assistant')
+
     def test_revoked_access_gives_a_clear_error(self):
         self.pair()
         self.gateway.revoke(self.gateway.data['devices'][0]['id'])

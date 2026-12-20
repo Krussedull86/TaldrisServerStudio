@@ -214,7 +214,9 @@ class MobilePage(QScrollArea):
         self.call('mobile_pair', dict(servers=servers, scopes=scopes), self.show_assistant)
 
     def show_assistant(self, data):
-        raw = json.dumps(data, separators=(',', ':'))
+        from serverlab_mcp import invitation_text
+
+        raw = invitation_text(data)
         d = QDialog(self)
         d.setWindowTitle('Connect an AI assistant')
         layout = QVBoxLayout(d)
@@ -234,7 +236,11 @@ class MobilePage(QScrollArea):
         layout.addWidget(text)
         layout.addWidget(button('Copy invitation', lambda: QApplication.clipboard().setText(raw), 'primary'))
         layout.addWidget(
-            label('Paste it in the terminal only, never in a chat with the assistant: it gives access.', 'muted')
+            label(
+                'Safest: paste it in the terminal yourself. If you give it to the assistant instead, it explains '
+                'what to run, and it stops working once used or after five minutes.',
+                'muted',
+            )
         )
         layout.addWidget(button('Close', d.accept))
         timer = QTimer(d)

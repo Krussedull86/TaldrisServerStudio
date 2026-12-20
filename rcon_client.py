@@ -71,7 +71,7 @@ def command(host, port, password, text, timeout=5):
         return receive(time.monotonic() + timeout, 1).decode('utf-8', errors='replace')
 
 
-def credentials(profile):
+def config_path(profile):
     if not profile.get('root', '').strip():
         raise ValueError('Choose a server folder first.')
     relative = profile.get('rcon_config', '') or (Path(profile['profiles']) / 'BattlEye/BEServer_x64.cfg').as_posix()
@@ -82,6 +82,11 @@ def credentials(profile):
         candidates = [p for p in path.parent.glob('*.cfg') if p.name.casefold().startswith('beserver_x64')]
         if len(candidates) == 1:
             path = candidates[0]
+    return path
+
+
+def credentials(profile):
+    path = config_path(profile)
     text = path.read_text('utf-8-sig')
     values = {}
     for line in text.splitlines():

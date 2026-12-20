@@ -86,6 +86,10 @@ class SuiteStudio(OperationsStudio):
         from community_ui import CommunityControls
 
         self.community = CommunityControls(self)
+        from players_ui import PlayersPage
+
+        self.players_page = PlayersPage(self)
+        self.add_page('players', self.players_page)
         from mobile_ui import MobilePage
 
         self.mobile_page = MobilePage(self)
@@ -197,6 +201,8 @@ class SuiteStudio(OperationsStudio):
             self.performance_page.load()
         if hasattr(self, 'analytics_page'):
             self.analytics_page.load()
+        if hasattr(self, 'players_page'):
+            self.players_page.load()
         if hasattr(self, 'rcon_path'):
             self.rcon_path.setText(self.p.get('rcon_config', ''))
 
