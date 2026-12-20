@@ -10,6 +10,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
+import mod_bridge
 from core import local_path
 
 DEFAULTS = dict(
@@ -21,6 +22,8 @@ DEFAULTS = dict(
     loot_radius=75,
     retention_days=7,
     low_fps=15,
+    collect_events=True,
+    allow_commands=False,
 )
 
 
@@ -29,7 +32,7 @@ def settings(profile):
     if not isinstance(raw, dict) or set(raw) - set(DEFAULTS):
         raise ValueError('Invalid telemetry settings.')
     s = {**DEFAULTS, **raw}
-    for key in ('enabled', 'collect_players', 'collect_names', 'scan_loot'):
+    for key in ('enabled', 'collect_players', 'collect_names', 'scan_loot', 'collect_events', 'allow_commands'):
         if type(s[key]) is not bool:
             raise ValueError(key + ' must be on/off.')
     for key, lo, hi in [('interval', 2, 60), ('loot_radius', 25, 200), ('retention_days', 1, 30), ('low_fps', 1, 200)]:
@@ -75,6 +78,8 @@ def install(profile):
         CollectNames=s['collect_names'],
         ScanLoot=s['scan_loot'],
         LootRadius=s['loot_radius'],
+        CollectEvents=s['collect_events'],
+        AllowCommands=s['allow_commands'],
     )
     temp = config.with_suffix('.tmp')
     temp.write_text(json.dumps(payload, indent=2), encoding='utf-8')
@@ -111,11 +116,13 @@ class TelemetryStore:
         self.prune_due = {}
         self.prune_global = 0
         self.rejections = {}
+        self.event_files = {}
         with self.db() as db:
             db.executescript('''CREATE TABLE IF NOT EXISTS metrics(profile TEXT, ts REAL, cpu REAL, ram REAL, players INTEGER, fps REAL, frame REAL, peak REAL, PRIMARY KEY(profile,ts));
             CREATE TABLE IF NOT EXISTS heat(profile TEXT, ts REAL, x INTEGER, z INTEGER, seconds REAL);
             CREATE INDEX IF NOT EXISTS heat_lookup ON heat(profile,ts);
             CREATE INDEX IF NOT EXISTS metrics_lookup ON metrics(profile,ts);''')
+            db.executescript(mod_bridge.SCHEMA)
             if 'engine' not in {r[1] for r in db.execute('PRAGMA table_info(metrics)')}:
                 db.execute('ALTER TABLE metrics ADD COLUMN engine REAL')
 
@@ -141,6 +148,7 @@ class TelemetryStore:
             if config.stat().st_size > 32768:
                 return
             bridge = json.loads(config.read_text('utf-8')).get('BridgeId')
+            mod_bridge.ingest(self, p, folder, bridge, self.event_files.setdefault(key, {}))
             candidates = []
             for path in (folder / 'snapshot0.json', folder / 'snapshot1.json'):
                 try:
@@ -248,6 +256,7 @@ class TelemetryStore:
                 raise ValueError('Invalid item type.')
             points.append(dict(type=name, x=number(v['X'], 0, size), z=number(v['Z'], 0, size)))
         return dict(
+            **mod_bridge.extras(raw, size),
             schema=1,
             session=session,
             sequence=int(number(raw['Sequence'], 0, 2147483647)),
@@ -307,6 +316,7 @@ class TelemetryStore:
                 cutoff = now - settings(p)['retention_days'] * 86400
                 db.execute('DELETE FROM metrics WHERE profile=? AND ts<?', (key, cutoff))
                 db.execute('DELETE FROM heat WHERE profile=? AND ts<?', (key, cutoff))
+                mod_bridge.prune(db, key, cutoff)
                 self.prune_due[key] = now + 300
 
     def status(self, p, now=None):
@@ -327,7 +337,7 @@ class TelemetryStore:
             else self.rejections.get(p['id'], 'Waiting for a fresh server-mod snapshot'),
         )
 
-    def query(self, p, hours=1):
+    def query(self, p, hours=1, layer=''):
         hours = max(1, min(int(hours), settings(p)['retention_days'] * 24))
         since = time.time() - hours * 3600
         with self.lock, self.db() as db:
@@ -346,4 +356,7 @@ class TelemetryStore:
             history=[dict(zip(('ts', 'cpu', 'ram', 'players', 'fps', 'frame', 'peak', 'engine'), r)) for r in rows],
             heat=[dict(x=x * 100 + 50, z=z * 100 + 50, seconds=v) for x, z, v in heat],
             hours=hours,
+            events=mod_bridge.summary(self, p['id'], since),
+            layer=mod_bridge.places(self, p['id'], layer, since) if layer else [],
+            layer_type=layer,
         )
