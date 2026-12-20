@@ -22,20 +22,25 @@ public final class MonitorWorker extends Worker {
                 android.content.SharedPreferences monitor=ctx.getSharedPreferences("monitor-state",Context.MODE_PRIVATE);String monitorKey=Integer.toHexString(c.getString("token").hashCode());
                 try{
                     JSONObject status=Api.call(c,"/v1/request",new JSONObject().put("method","status"),false);JSONArray servers=status.getJSONArray("servers");JSONObject old=c.optJSONObject("cache");
-                    if(old!=null){JSONArray previous=old.optJSONArray("servers");if(previous!=null)for(int n=0;n<servers.length();n++){JSONObject current=servers.getJSONObject(n);for(int j=0;j<previous.length();j++){JSONObject prior=previous.getJSONObject(j);if(prior.optString("id").equals(current.optString("id"))&&prior.optBoolean("running")&&!current.optBoolean("running"))notify(ctx,current.optString("id"),current.optString("name")+" stopped","Open ServerLab to check server status and command history.");}}}
+                    if(old!=null){JSONArray previous=old.optJSONArray("servers");if(previous!=null)for(int n=0;n<servers.length();n++){JSONObject current=servers.getJSONObject(n);for(int j=0;j<previous.length();j++){JSONObject prior=previous.getJSONObject(j);if(prior.optString("id").equals(current.optString("id"))&&prior.optBoolean("running")&&!current.optBoolean("running"))notify(ctx,current.optString("id"),current.optString("name")+" is not running",planned(prior,status.optDouble("at",0)));}}}
                     Vault.cache(ctx,c,status);
-                    if(monitor.getInt(monitorKey,0)>=2)notify(ctx,monitorKey,"ServerLab host reachable again",c.optString("name","Host")+" responded to a background status check.");
+                    if(monitor.getInt(monitorKey,0)>=2)notify(ctx,monitorKey,"Host is reachable again",c.optString("name","Host")+" answered the latest check.");
                     monitor.edit().putInt(monitorKey,0).apply();
                 }catch(Exception error){
                     int failures=Math.min(100,monitor.getInt(monitorKey,0)+1);monitor.edit().putInt(monitorKey,failures).apply();
-                    if(failures==2)notify(ctx,monitorKey,"ServerLab access needs attention",c.optString("name","Host")+" could not be checked twice. Open ServerLab to check connection, access and server state.");
+                    if(failures==2)notify(ctx,monitorKey,"Cannot reach the host",c.optString("name","Host")+" did not answer two checks in a row. The servers may still be running.");
                     // A network/access failure is not reported as a confirmed crash.
                 }
             }
         }catch(Exception error){return Result.failure();}
         return Result.success();
     }
+    /** A planned restart can look like a stop, so the alert says when one was due. */
+    private static String planned(JSONObject prior,double now){
+        double due=prior.optDouble("restart_at",0);
+        return due>0&&due<=now+60&&now-due<1800?"A planned stop or restart was due, so it may be starting again. Open ServerLab to check.":"No stop was planned. Open ServerLab to check it.";
+    }
     private static void notify(Context ctx,String id,String title,String message){
-        try{NotificationManager manager=ctx.getSystemService(NotificationManager.class);manager.createNotificationChannel(new NotificationChannel("cds-monitor","ServerLab server monitoring",NotificationManager.IMPORTANCE_DEFAULT));PendingIntent open=PendingIntent.getActivity(ctx,0,new Intent(ctx,MainActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);manager.notify(id.hashCode(),new android.app.Notification.Builder(ctx,"cds-monitor").setSmallIcon(com.cruzdoodelz.serverstudio.R.drawable.ic_cds).setContentTitle(title).setContentText(message).setContentIntent(open).setAutoCancel(true).build());}catch(SecurityException ignored){}
+        try{NotificationManager manager=ctx.getSystemService(NotificationManager.class);manager.createNotificationChannel(new NotificationChannel("cds-monitor","Server alerts",NotificationManager.IMPORTANCE_DEFAULT));PendingIntent open=PendingIntent.getActivity(ctx,0,new Intent(ctx,MainActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);manager.notify(id.hashCode(),new android.app.Notification.Builder(ctx,"cds-monitor").setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(message).setContentIntent(open).setAutoCancel(true).build());}catch(SecurityException ignored){}
     }
 }

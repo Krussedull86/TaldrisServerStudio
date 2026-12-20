@@ -394,6 +394,8 @@ class Gateway:
                 continue
             r = snap['runtime'].get(p['id'], {})
             sample = r.get('telemetry', {}).get('sample') or {}
+            health = r.get('health') or {}
+            answering = bool(health.get('responding'))
             request = p.get('shutdown_request') or {}
             servers.append(
                 dict(
@@ -404,9 +406,12 @@ class Gateway:
                     uptime=r.get('uptime', 0),
                     cpu=r.get('cpu_percent'),
                     ram=r.get('ram_mb'),
-                    players=sample.get('player_count'),
+                    # Telemetry is optional; the Steam query answers without any mod.
+                    players=health.get('players') if answering else sample.get('player_count'),
+                    max_players=health.get('max_players') if answering else None,
                     fps=sample.get('engine_fps'),
                     restart_at=request.get('deadline') or r.get('launch', {}).get('restart_due'),
+                    countdown=bool(request.get('deadline')),
                     warning=r.get('resource_warning', ''),
                 )
             )
