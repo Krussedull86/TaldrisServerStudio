@@ -195,10 +195,17 @@ class GatewayTests(unittest.TestCase):
         token = self.pair()
         self.engine.runtime = dict(one=dict(running=True, launch=dict(restart_due=2000)))
         server = self.status(token)['servers'][0]
-        self.assertEqual((server['restart_at'], server['countdown']), (2000, False))
-        self.engine.servers[0]['shutdown_request'] = dict(deadline=1500)
-        server = self.status(token)['servers'][0]
-        self.assertEqual((server['restart_at'], server['countdown']), (1500, True))
+        self.assertEqual((server['restart_at'], server['countdown'], server['next_action']), (2000, False, 'restart'))
+        for restart, action in ((False, 'stop'), (True, 'restart')):
+            self.engine.servers[0]['shutdown_request'] = dict(deadline=1500, restart=restart)
+            server = self.status(token)['servers'][0]
+            self.assertEqual((server['restart_at'], server['countdown'], server['next_action']), (1500, True, action))
+
+    def test_replacing_a_countdown_names_the_one_on_screen(self):
+        token = self.pair()
+        self.assertEqual(self.post('/v1/request', self.command('stop', minutes=1, replaces=1500.25), token)[0], 200)
+        self.assertEqual(self.engine.sent[0][2]['_replaces'], 1500.25)
+        self.assertEqual(self.post('/v1/request', self.command('stop', minutes=1, replaces='x'), token)[0], 400)
 
     def test_history_has_no_player_names(self):
         answer = self.post('/v1/request', dict(method='analytics', server='one'), self.pair())[1]

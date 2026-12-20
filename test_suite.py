@@ -181,6 +181,25 @@ class EngineTests(unittest.TestCase):
             self.assertNotIn('shutdown_request', self.p)
             self.assertEqual(rcon.call_count, 2)
 
+    def test_phone_replaces_only_the_countdown_it_has_seen(self):
+        phone = {'minutes': 1, '_mobile_deadline': time.time() + 60}
+        with (
+            patch.object(self.e.manager, 'running', return_value=True),
+            patch.object(self.e, 'rcon', return_value='OK') as rcon,
+        ):
+            self.e.execute('restart', self.p['id'], {**phone, 'minutes': 10})
+            first = self.p['shutdown_request']['deadline']
+            for seen in ({}, {'_replaces': first - 60}):
+                with self.assertRaises(ValueError):
+                    self.e.execute('stop', self.p['id'], {**phone, **seen})
+            self.assertEqual((self.p['shutdown_request']['deadline'], rcon.call_count), (first, 1))
+            self.e.execute('stop', self.p['id'], {**phone, '_replaces': first})
+            self.assertFalse(self.p['shutdown_request']['restart'])
+            self.assertLess(self.p['shutdown_request']['deadline'], first)
+            self.p['shutdown_request']['phase'] = 'stopping'
+            with self.assertRaises(ValueError):
+                self.e.execute('stop', self.p['id'], {**phone, '_replaces': self.p['shutdown_request']['deadline']})
+
     def test_failed_rcon_does_not_schedule_shutdown(self):
         with (
             patch.object(self.e.manager, 'running', return_value=True),

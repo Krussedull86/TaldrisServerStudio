@@ -355,7 +355,7 @@ public final class MainActivity extends Activity {
             color = Ui.STOPPED;
         }
         ui.add(card, ui.state(ui.text(state, 14, Ui.MUTED), color), 4);
-        if (running && restart > 0) ui.add(card, ui.text("Next planned stop or restart " + time(restart), 14, Ui.MUTED), 4);
+        if (running && restart > 0) ui.add(card, ui.text(upcoming(server) + time(restart), 14, Ui.MUTED), 4);
         if (!server.optString("warning").isEmpty()) ui.add(card, ui.text(server.optString("warning"), 14, Ui.WARNING), 6);
         if (running) {
             String players = number(server, "players", "");
@@ -367,17 +367,17 @@ public final class MainActivity extends Activity {
         JSONArray scopes = lastStatus.optJSONArray("scopes");
         boolean control = contains(scopes, "control");
         if (control && !running) {
-            Button start = ui.button("Start server", Ui.Kind.PRIMARY, () -> confirm(id, name, "start"));
+            Button start = ui.button("Start server", Ui.Kind.PRIMARY, () -> confirm(server, "start"));
             ui.enable(start, live && !working);
             ui.add(card, start, 12);
         } else if (control) {
-            Button again = ui.button("Restart…", Ui.Kind.NORMAL, () -> confirm(id, name, "restart"));
-            Button stop = ui.button("Stop…", Ui.Kind.DANGER, () -> confirm(id, name, "stop"));
+            Button again = ui.button("Restart…", Ui.Kind.NORMAL, () -> confirm(server, "restart"));
+            Button stop = ui.button("Stop…", Ui.Kind.DANGER, () -> confirm(server, "stop"));
             ui.enable(again, live && !working);
             ui.enable(stop, live && !working);
             ui.share(card, 12, again, stop);
             if (server.optBoolean("countdown", restart > 0)) {
-                Button cancel = ui.button("Cancel countdown", Ui.Kind.NORMAL, () -> confirm(id, name, "cancel_restart"));
+                Button cancel = ui.button("Cancel countdown", Ui.Kind.NORMAL, () -> confirm(server, "cancel_restart"));
                 ui.enable(cancel, live);
                 ui.add(card, cancel, 8);
             }
@@ -398,13 +398,24 @@ public final class MainActivity extends Activity {
         return card;
     }
 
-    private void confirm(String server, String name, String action) {
+    /** Older versions of ServerLab on the PC do not say which of the two is planned. */
+    private static String upcoming(JSONObject server) {
+        String action = server.optString("next_action");
+        return action.equals("stop") ? "Stops " : action.equals("restart") ? "Restarts " : "Next planned stop or restart ";
+    }
+
+    private void confirm(JSONObject status, String action) {
+        String server = status.optString("id");
+        String name = status.optString("name");
         boolean countdown = action.equals("restart") || action.equals("stop");
+        boolean replaces = countdown && status.optBoolean("countdown") && status.has("next_action");
+        double planned = status.optDouble("restart_at", 0);
         String verb = action.equals("start") ? "Start" : action.equals("restart") ? "Restart" : action.equals("stop") ? "Stop" : "Cancel countdown";
         LinearLayout body = dialogBody();
         EditText minutes = ui.input("Minutes");
         if (countdown) {
             body.addView(ui.text("Players get a warning first. This needs a working RCon connection on the server.", 15, Ui.MUTED));
+            if (replaces) ui.add(body, ui.text("A countdown is running: " + upcoming(status).toLowerCase(Locale.ROOT) + time(planned) + ". This replaces it.", 15, Ui.WARNING), 10);
             ui.add(body, ui.text("Minutes until the server " + (action.equals("stop") ? "stops" : "restarts") + " (1–60)", 14, Ui.TEXT), 14);
             minutes.setInputType(InputType.TYPE_CLASS_NUMBER);
             minutes.setFilters(new InputFilter[] {new InputFilter.LengthFilter(2)});
@@ -424,6 +435,7 @@ public final class MainActivity extends Activity {
                         int value = typed.isEmpty() ? 0 : Integer.parseInt(typed);
                         if (value < 1 || value > 60) throw new Exception("Choose a countdown from 1 to 60 minutes.");
                         command.put("minutes", value);
+                        if (replaces) command.put("replaces", planned);
                     }
                     send(command);
                 }))

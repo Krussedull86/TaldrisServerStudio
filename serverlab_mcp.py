@@ -51,7 +51,8 @@ TOOLS = [
         'list_servers',
         'List servers',
         'Current state of every DayZ server this assistant may see: running, uptime in seconds, players, server FPS, '
-        'CPU (100 is one core), memory in MB, next planned restart and warnings. '
+        'CPU (100 is one core), memory in MB and warnings. '
+        'restart_at is when the next planned event happens, and next_action says whether it is a stop or a restart. '
         'A null value means it is not measured, not that it is zero.',
     ),
     tool(

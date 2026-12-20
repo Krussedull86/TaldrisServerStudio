@@ -35,10 +35,11 @@ public final class MonitorWorker extends Worker {
         }catch(Exception error){return Result.failure();}
         return Result.success();
     }
-    /** A planned restart can look like a stop, so the alert says when one was due. */
+    /** A planned restart can look like a stop, so the alert says what was due. */
     private static String planned(JSONObject prior,double now){
         double due=prior.optDouble("restart_at",0);
-        return due>0&&due<=now+60&&now-due<1800?"A planned stop or restart was due, so it may be starting again. Open ServerLab to check.":"No stop was planned. Open ServerLab to check it.";
+        if(due<=0||due>now+60||now-due>=1800)return "No stop was planned. Open ServerLab to check it.";
+        return prior.optString("next_action").equals("stop")?"It was stopped as planned.":"A planned stop or restart was due, so it may be starting again. Open ServerLab to check.";
     }
     private static void notify(Context ctx,String id,String title,String message){
         try{NotificationManager manager=ctx.getSystemService(NotificationManager.class);manager.createNotificationChannel(new NotificationChannel("cds-monitor","Server alerts",NotificationManager.IMPORTANCE_DEFAULT));PendingIntent open=PendingIntent.getActivity(ctx,0,new Intent(ctx,MainActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);manager.notify(id.hashCode(),new android.app.Notification.Builder(ctx,"cds-monitor").setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(message).setContentIntent(open).setAutoCancel(true).build());}catch(SecurityException ignored){}

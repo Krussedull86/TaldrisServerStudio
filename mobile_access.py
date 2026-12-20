@@ -409,6 +409,11 @@ class Gateway:
             health = r.get('health') or {}
             answering = bool(health.get('responding'))
             request = p.get('shutdown_request') or {}
+            scheduled = r.get('launch', {}).get('restart_due')
+            if request.get('deadline'):
+                upcoming = 'restart' if request.get('restart') else 'stop'
+            else:
+                upcoming = 'restart' if scheduled else None
             servers.append(
                 dict(
                     id=p['id'],
@@ -422,7 +427,8 @@ class Gateway:
                     players=health.get('players') if answering else sample.get('player_count'),
                     max_players=health.get('max_players') if answering else None,
                     fps=sample.get('engine_fps'),
-                    restart_at=request.get('deadline') or r.get('launch', {}).get('restart_due'),
+                    restart_at=request.get('deadline') or scheduled,
+                    next_action=upcoming,
                     countdown=bool(request.get('deadline')),
                     warning=r.get('resource_warning', ''),
                 )
@@ -490,6 +496,11 @@ class Gateway:
             if type(minutes) is not int or not 1 <= minutes <= 60:
                 raise ValueError('Countdown must be 1–60 minutes.')
             params['minutes'] = minutes
+            replaces = body.get('replaces')
+            if replaces is not None:
+                if type(replaces) not in (int, float):
+                    raise ValueError('Invalid countdown to replace.')
+                params['_replaces'] = replaces
         if action == 'say':
             message = body.get('message', '')
             if not isinstance(message, str) or not 1 <= len(message) <= 240 or any(ord(c) < 32 for c in message):

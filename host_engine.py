@@ -559,8 +559,14 @@ class HostEngine:
             return 'Force-stop request sent.'
         if action in ('restart', 'stop'):
             with self.rcon_locks.setdefault(p['id'], threading.RLock()):
-                if params.get('_mobile_deadline') and p.get('shutdown_request'):
-                    raise ValueError('A countdown is already active. Cancel it before creating another one.')
+                active = p.get('shutdown_request')
+                if params.get('_mobile_deadline') and active:
+                    # A phone may replace the countdown it was showing, never one it has not seen.
+                    seen = params.get('_replaces')
+                    if active['phase'] == 'stopping':
+                        raise ValueError('The server is already shutting down.')
+                    if seen is None or abs(seen - active['deadline']) > 0.01:
+                        raise ValueError('Another countdown is active. Refresh the status and try again.')
                 if not self.manager.running(p):
                     raise ValueError('The server is not running.')
                 minutes = int(params.get('minutes', 10))
@@ -580,8 +586,10 @@ class HostEngine:
                     phase='countdown',
                     announced=[minutes],
                 )
+                if active and active.get('source') == 'mod_update':
+                    p['mod_restart_note'] = 'The announced mod restart was replaced by another countdown.'
                 self.manager.save()
-                return 'Countdown started.'
+                return 'Countdown changed.' if active else 'Countdown started.'
         if action == 'cancel_restart':
             with self.rcon_locks.setdefault(p['id'], threading.RLock()):
                 request = p.get('shutdown_request')
