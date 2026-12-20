@@ -5,6 +5,7 @@ from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 PATHS = {
+    'players': '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="11" r="2.200"/><path d="M5.500 16.500c.6-1.600 1.700-2.300 3-2.300s2.400.7 3 2.300M14 10h4M14 13.500h4"/>',
     'overview': '<rect x="3.5" y="3.5" width="7" height="9" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/><rect x="3.5" y="15.5" width="7" height="5" rx="1.5"/>',
     'rcon': '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 19.5c.5-3.5 3-5.5 6.500-5.500s6 2 6.500 5.500M16 5a3.200 3.200 0 0 1 0 6M18 14.500c2 .7 3.200 2.500 3.500 5"/>',
     'logs': '<path d="M6 3.500h8.500l4 4v13H6zM14 3.500v4.500h4.500M9 12.500h6.500M9 16h6.500"/>',

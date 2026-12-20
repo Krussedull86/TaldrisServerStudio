@@ -14,6 +14,7 @@ Page = namedtuple('Page', 'title group summary per_server', defaults=(True,))
 PAGES = {
     'overview': Page('Overview', 'Operate', 'Status, setup and daily actions for this server.'),
     'rcon': Page('RCon & players', 'Operate', 'Talk to players, kick, ban and run countdowns.'),
+    'players': Page('Player log & bans', 'Operate', 'Who played when, name history, and ban lists for every server.'),
     'logs': Page('Logs', 'Operate', 'Follow the newest RPT, script and admin logs.'),
     'automation': Page('Automation', 'Operate', 'Scheduled restarts, mod updates and crash recovery.'),
     'backups': Page('Backups', 'Operate', 'Create and restore server backups.'),
