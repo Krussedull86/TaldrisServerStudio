@@ -348,7 +348,13 @@ public final class MainActivity extends Activity {
         LinearLayout card = ui.card();
         card.addView(ui.title(name, 18));
         String state = working ? "Job in progress" : running ? "Running for " + duration(server.optLong("uptime")) : "Stopped";
-        ui.add(card, ui.state(ui.text(state, 14, Ui.MUTED), working ? Ui.WARNING : running ? Ui.ACCENT : Ui.STOPPED), 4);
+        int color = working ? Ui.WARNING : running ? Ui.ACCENT : Ui.STOPPED;
+        if (!live) {
+            // Without contact the phone only knows how the server was, not how it is.
+            state = running ? "Was running at last contact" : "Was stopped at last contact";
+            color = Ui.STOPPED;
+        }
+        ui.add(card, ui.state(ui.text(state, 14, Ui.MUTED), color), 4);
         if (running && restart > 0) ui.add(card, ui.text("Next planned stop or restart " + time(restart), 14, Ui.MUTED), 4);
         if (!server.optString("warning").isEmpty()) ui.add(card, ui.text(server.optString("warning"), 14, Ui.WARNING), 6);
         if (running) {
@@ -385,7 +391,9 @@ public final class MainActivity extends Activity {
         Button history = ui.button("Last hour", Ui.Kind.LINK, () -> analytics(id, name));
         ui.enable(history, live);
         links.addView(history);
-        ui.add(card, links, 4);
+        LinearLayout.LayoutParams edge = new LinearLayout.LayoutParams(-1, -2);
+        edge.setMargins(ui.dp(-14), ui.dp(4), 0, ui.dp(-8)); // line the link text up with the card
+        card.addView(links, edge);
         if (!control) ui.add(card, ui.text("This phone can view this server, but not start or stop it.", 13, Ui.MUTED), 2);
         return card;
     }
@@ -532,7 +540,7 @@ public final class MainActivity extends Activity {
                     + (contains(scopes, "message") ? ", message players" : ""));
         }
         if (connection.optDouble("expires", 0) > 0) fact(card, "Access expires", DateFormat.getMediumDateFormat(this).format(new Date((long) (connection.optDouble("expires") * 1000))));
-        fact(card, "Certificate SHA-256", connection.optString("fingerprint"));
+        fact(card, "Certificate SHA-256", grouped(connection.optString("fingerprint")));
         ui.add(content, card, 8);
 
         LinearLayout alerts = ui.card();
