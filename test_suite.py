@@ -515,6 +515,19 @@ class ProvisionAndRecoveryTests(unittest.TestCase):
             )
         self.assertEqual(self.p['name'], before)
 
+    def test_server_closed_outside_serverlab_is_not_started_again(self):
+        self.p['desired_running'] = True
+        self.e.manager.launches[self.p['id']] = dict(restart_due=None)
+        event = dict(profile_id=self.p['id'], code=0, expected_stop=False)
+        with patch.object(self.e.manager, 'poll_processes', return_value=[event]):
+            self.e.tick()
+        self.assertFalse(self.p['desired_running'])
+        self.p['crash_recovery'] = True
+        self.p['desired_running'] = True
+        with patch.object(self.e.manager, 'poll_processes', return_value=[event]):
+            self.e.tick()
+        self.assertTrue(self.p['desired_running'])  # crash recovery still restarts it
+
 
 class UpdateIsolationTests(unittest.TestCase):
     setUp = EngineTests.setUp
