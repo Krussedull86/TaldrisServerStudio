@@ -95,6 +95,8 @@ class MobilePage(QScrollArea):
         )
         self.assistant_control = QCheckBox('Also let it start, stop and restart these servers')
         c.addWidget(self.assistant_control)
+        self.assistant_players = QCheckBox('Also let it see where players are, follow them and see what they did')
+        c.addWidget(self.assistant_players)
         c.addWidget(
             label(
                 'The assistant is told to ask you before every start, stop or restart. Stop and restart always '
@@ -211,6 +213,7 @@ class MobilePage(QScrollArea):
     def pair_assistant(self):
         servers = [key for key, b in self.boxes.items() if b.isChecked()]
         scopes = ['read', 'monitor'] + (['control'] if self.assistant_control.isChecked() else [])
+        scopes += ['players'] if self.assistant_players.isChecked() else []
         self.call('mobile_pair', dict(servers=servers, scopes=scopes), self.show_assistant)
 
     def show_assistant(self, data):

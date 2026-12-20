@@ -149,6 +149,18 @@ class ConnectorTests(unittest.TestCase):
             serverlab_mcp.pair(self.connection, json.dumps(wrong), 'Assistant')
         serverlab_mcp.pair(self.connection, json.dumps(invitation), 'Assistant')  # the code was not used up
 
+    def test_player_tools_need_the_players_permission(self):
+        self.pair()
+        names = {x['name'] for x in serverlab_mcp.Connector(self.connection).tools()}
+        self.assertNotIn('follow_player', names)
+        self.connection.unlink()
+        self.pair(scopes=('read', 'monitor', 'players'))
+        names = {x['name'] for x in serverlab_mcp.Connector(self.connection).tools()}
+        self.assertTrue({'players_now', 'follow_player', 'player_activity', 'player_record'} <= names)
+        self.assertNotIn('start_server', names)
+        with self.assertRaises(ValueError):
+            self.pair(scopes=('read', 'players'))  # positions are only for an assistant
+
     def test_invitation_pasted_with_its_explanation(self):
         text = serverlab_mcp.invitation_text(self.invitation())
         self.assertIn('do not turn off certificate checks', text)

@@ -1,4 +1,4 @@
-// Built-in events. No names or player IDs are recorded, only what happened and where.
+// Built-in events. Who did something is recorded only when the owner turned on names or player IDs.
 modded class PlayerBase
 {
     override void EEKilled(Object killer)
@@ -25,7 +25,15 @@ modded class PlayerBase
                 else if (root.IsInherited(Transport))
                     cause = "vehicle";
             }
-            ServerLabApi.Event("game", "player_death", GetPosition(), cause, distance);
+            ServerLabApi.PlayerEvent("game", "player_death", this, GetPosition(), cause, distance);
+            if (cause == "player")
+            {
+                PlayerBase killerPlayer = PlayerBase.Cast(source.GetHierarchyRoot());
+                string victim = "";
+                if (GetIdentity())
+                    victim = GetIdentity().GetName();
+                ServerLabApi.PlayerEvent("game", "player_kill", killerPlayer, killerPlayer.GetPosition(), victim, distance);
+            }
         }
         super.EEKilled(killer);
     }
@@ -81,12 +89,12 @@ modded class BaseBuildingBase
     override void OnPartBuiltServer(notnull Man player, string part_name, int action_id)
     {
         super.OnPartBuiltServer(player, part_name, action_id);
-        ServerLabApi.Event("game", "base_built", GetPosition(), GetType() + " " + part_name);
+        ServerLabApi.PlayerEvent("game", "base_built", player, GetPosition(), GetType() + " " + part_name);
     }
     override void OnPartDestroyedServer(Man player, string part_name, int action_id, bool destroyed_by_connected_part = false)
     {
         super.OnPartDestroyedServer(player, part_name, action_id, destroyed_by_connected_part);
-        ServerLabApi.Event("game", "base_destroyed", GetPosition(), GetType() + " " + part_name);
+        ServerLabApi.PlayerEvent("game", "base_destroyed", player, GetPosition(), GetType() + " " + part_name);
     }
 };
 modded class TentBase
@@ -95,6 +103,32 @@ modded class TentBase
     {
         super.OnPlacementComplete(player, position, orientation);
         if (GetGame().IsServer())
-            ServerLabApi.Event("game", "tent_placed", GetPosition(), GetType());
+            ServerLabApi.PlayerEvent("game", "tent_placed", player, GetPosition(), GetType());
+    }
+};
+modded class ItemBase
+{
+    // Picked up from the ground, or dropped on it, by a player.
+    override void EEItemLocationChanged(notnull InventoryLocation oldLoc, notnull InventoryLocation newLoc)
+    {
+        super.EEItemLocationChanged(oldLoc, newLoc);
+        if (!GetGame().IsServer() || !ServerLabApi.IsActive())
+            return;
+        bool fromGround = oldLoc.GetType() == InventoryLocationType.GROUND;
+        bool toGround = newLoc.GetType() == InventoryLocationType.GROUND;
+        if (fromGround == toGround)
+            return;
+        Man player = null;
+        EntityAI holder = newLoc.GetParent();
+        if (toGround)
+            holder = oldLoc.GetParent();
+        if (holder)
+            player = holder.GetHierarchyRootPlayer();
+        if (!player)
+            return;
+        string kind = "item_picked";
+        if (toGround)
+            kind = "item_dropped";
+        ServerLabApi.PlayerEvent("game", kind, player, player.GetPosition(), GetType());
     }
 };

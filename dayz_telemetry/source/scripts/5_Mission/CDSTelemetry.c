@@ -6,6 +6,7 @@ class CDSModConfig
     int IntervalSeconds = 5;
     bool CollectPlayers = true;
     bool CollectNames = false;
+    bool CollectIds = false;
     bool ScanLoot = false;
     int LootRadius = 75;
     bool CollectEvents = true;
@@ -39,6 +40,7 @@ class CDSPlayerSample
 {
     int CDSSlot;
     string CDSName;
+    string CDSId;
     float CDSX;
     float CDSZ;
     float CDSHealth;
@@ -123,6 +125,7 @@ modded class MissionServer
         m_CDSSession = Math.RandomInt(1, 2000000000).ToString();
         bool active = m_CDSConfig.Enabled && m_CDSConfig.CollectEvents;
         ServerLabApi.SetActive(active);
+        ServerLabApi.SetPrivacy(m_CDSConfig.CollectNames, m_CDSConfig.CollectIds);
         ServerLabApi.RegisterCommand("ping");
         ServerLabApi.RegisterCommand("overcast");
         ServerLabApi.RegisterCommand("fog");
@@ -289,6 +292,8 @@ modded class MissionServer
                 point.CDSName = "";
                 if (m_CDSConfig.CollectNames)
                     point.CDSName = player.GetIdentity().GetName();
+                if (m_CDSConfig.CollectIds)
+                    point.CDSId = player.GetIdentity().GetPlainId();
                 point.CDSHealth = player.GetHealth("", "Health");
                 point.CDSPing = player.GetIdentity().GetPingAvg();
                 sample.CDSPlayers.Insert(point);

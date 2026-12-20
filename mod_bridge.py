@@ -88,7 +88,12 @@ def batch(raw, bridge, size, written):
             at = written - max(0, uptime - number(item['Uptime'], 0, 1e10))
             x, z = (number(item[k], 0, size) for k in ('X', 'Z'))
             amount = number(item.get('Amount', 1), -1e12, 1e12)
-            events.append((at, item['Source'], item['Type'], x, z, plain(item.get('Text', '')), amount))
+            actor = plain(item.get('Actor', ''), 64)
+            actor_id = item.get('ActorId', '')
+            actor_id = actor_id if isinstance(actor_id, str) and re.fullmatch(r'7656119\d{10}', actor_id) else ''
+            events.append(
+                (at, item['Source'], item['Type'], x, z, plain(item.get('Text', '')), amount, actor, actor_id)
+            )
         except (KeyError, TypeError, ValueError):
             continue
     return session, int(number(raw.get('Batch'), 1, 2147483647)), int(number(raw.get('Dropped', 0), 0, 1e9)), events
@@ -115,8 +120,14 @@ def ingest(store, profile, folder, bridge, seen):
                 (profile['id'], session, number_, info.st_mtime, dropped),
             ).rowcount
             if fresh:
-                db.executemany('INSERT INTO events VALUES(?,?,?,?,?,?,?,?)', [(profile['id'], *e) for e in events])
-                new.extend(events)
+                import player_tracking
+
+                plain_events = [e[:7] for e in events]
+                db.executemany(
+                    'INSERT INTO events VALUES(?,?,?,?,?,?,?,?)', [(profile['id'], *e) for e in plain_events]
+                )
+                player_tracking.record_actions(db, profile['id'], events)
+                new.extend(plain_events)
         seen[path.name] = info.st_mtime
     return new
 
