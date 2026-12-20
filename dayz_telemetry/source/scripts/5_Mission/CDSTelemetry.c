@@ -63,6 +63,8 @@ class CDSSnapshot
     float CDSEngineMinFps;
     float CDSEngineMaxFps;
     float CDSUpdateFps;
+    float CDSUpdateFpsMin;
+    float CDSUpdateFpsMax;
     float CDSMeanFrameMs;
     float CDSPeakFrameMs;
     int CDSSlowFrames;
@@ -89,6 +91,10 @@ modded class MissionServer
     protected int m_CDSFrames;
     protected float m_CDSPeak;
     protected int m_CDSSlow;
+    protected float m_CDSSecond;
+    protected int m_CDSSecondFrames;
+    protected float m_CDSFpsMin;
+    protected float m_CDSFpsMax;
     protected int m_CDSSequence;
     protected string m_CDSSession;
     protected ref array<ref CDSLootSample> m_CDSLoot = new array<ref CDSLootSample>;
@@ -217,6 +223,19 @@ modded class MissionServer
         }
         m_CDSWindow += timeslice;
         m_CDSFrames++;
+        // Server FPS per whole second, so a short drop shows as the lowest second of the period.
+        m_CDSSecond += timeslice;
+        m_CDSSecondFrames++;
+        if (m_CDSSecond >= 1)
+        {
+            float second = m_CDSSecondFrames / m_CDSSecond;
+            if (m_CDSFpsMax == 0 || second < m_CDSFpsMin)
+                m_CDSFpsMin = second;
+            if (second > m_CDSFpsMax)
+                m_CDSFpsMax = second;
+            m_CDSSecond = 0;
+            m_CDSSecondFrames = 0;
+        }
         if (timeslice > m_CDSPeak)
             m_CDSPeak = timeslice;
         if (timeslice > 0.05)
@@ -229,6 +248,8 @@ modded class MissionServer
         m_CDSFrames = 0;
         m_CDSPeak = 0;
         m_CDSSlow = 0;
+        m_CDSFpsMin = 0;
+        m_CDSFpsMax = 0;
     }
 
     protected void CDSWriteSnapshot()
@@ -245,6 +266,8 @@ modded class MissionServer
         sample.CDSEngineMinFps = GetGame().GetMinFPS(64);
         sample.CDSEngineMaxFps = GetGame().GetMaxFPS(64);
         sample.CDSUpdateFps = m_CDSFrames / m_CDSWindow;
+        sample.CDSUpdateFpsMin = m_CDSFpsMin;
+        sample.CDSUpdateFpsMax = m_CDSFpsMax;
         sample.CDSMeanFrameMs = 1000 * m_CDSWindow / m_CDSFrames;
         sample.CDSPeakFrameMs = 1000 * m_CDSPeak;
         sample.CDSSlowFrames = m_CDSSlow;

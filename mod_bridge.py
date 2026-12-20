@@ -95,7 +95,8 @@ def batch(raw, bridge, size, written):
 
 
 def ingest(store, profile, folder, bridge, seen):
-    """Reads new batches. seen maps file name to the time it was last read."""
+    """Reads new batches and returns the events that were new. seen maps file name to the time it was last read."""
+    new = []
     for n in range(RING):
         path = folder / f'events{n}.json'
         try:
@@ -115,7 +116,9 @@ def ingest(store, profile, folder, bridge, seen):
             ).rowcount
             if fresh:
                 db.executemany('INSERT INTO events VALUES(?,?,?,?,?,?,?,?)', [(profile['id'], *e) for e in events])
+                new.extend(events)
         seen[path.name] = info.st_mtime
+    return new
 
 
 def prune(db, key, cutoff):

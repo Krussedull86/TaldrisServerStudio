@@ -353,6 +353,13 @@ class AnalyticsPage(QWidget):
         form.addRow('Events', self.events)
         self.commands = QCheckBox('Let ServerLab send commands to the server mods')
         form.addRow('Commands', self.commands)
+        self.export_metrics = QCheckBox('Write a Prometheus file for Grafana (like MetricZ)')
+        form.addRow('Metrics file', self.export_metrics)
+        self.export_events = QCheckBox('Write events as NDJSON for Loki, ELK or Graylog (like LogZ)')
+        form.addRow('Event file', self.export_events)
+        self.export_folder = QLineEdit()
+        self.export_folder.setPlaceholderText('Empty: the ServerLab folder inside the server profile')
+        form.addRow('Export folder', self.export_folder)
         self.interval = PerformancePage.spin(2, 60)
         form.addRow('Snapshot interval, seconds', self.interval)
         self.radius = PerformancePage.spin(25, 200)
@@ -391,6 +398,9 @@ class AnalyticsPage(QWidget):
         self.scan.setChecked(s['scan_loot'])
         self.events.setChecked(s['collect_events'])
         self.commands.setChecked(s['allow_commands'])
+        self.export_metrics.setChecked(s['export_metrics'])
+        self.export_events.setChecked(s['export_events'])
+        self.export_folder.setText(s['export_folder'])
         self.interval.setValue(s['interval'])
         self.radius.setValue(s['loot_radius'])
         self.retention.setValue(s['retention_days'])
@@ -406,6 +416,9 @@ class AnalyticsPage(QWidget):
             scan_loot=self.scan.isChecked(),
             collect_events=self.events.isChecked(),
             allow_commands=self.commands.isChecked(),
+            export_metrics=self.export_metrics.isChecked(),
+            export_events=self.export_events.isChecked(),
+            export_folder=self.export_folder.text().strip(),
             loot_radius=self.radius.value(),
             retention_days=self.retention.value(),
             low_fps=self.low.value(),

@@ -24,6 +24,9 @@ DEFAULTS = dict(
     low_fps=15,
     collect_events=True,
     allow_commands=False,
+    export_metrics=False,
+    export_events=False,
+    export_folder='',
 )
 
 
@@ -38,6 +41,9 @@ def settings(profile):
     for key, lo, hi in [('interval', 2, 60), ('loot_radius', 25, 200), ('retention_days', 1, 30), ('low_fps', 1, 200)]:
         if type(s[key]) is not int or not lo <= s[key] <= hi:
             raise ValueError(f'{key} must be {lo}–{hi}.')
+    import data_export
+
+    data_export.validate(s)
     return s
 
 
@@ -116,6 +122,7 @@ class TelemetryStore:
         self.prune_due = {}
         self.prune_global = 0
         self.rejections = {}
+        self.export_errors = {}
         self.event_files = {}
         with self.db() as db:
             db.executescript('''CREATE TABLE IF NOT EXISTS metrics(profile TEXT, ts REAL, cpu REAL, ram REAL, players INTEGER, fps REAL, frame REAL, peak REAL, PRIMARY KEY(profile,ts));
@@ -148,7 +155,15 @@ class TelemetryStore:
             if config.stat().st_size > 32768:
                 return
             bridge = json.loads(config.read_text('utf-8')).get('BridgeId')
-            mod_bridge.ingest(self, p, folder, bridge, self.event_files.setdefault(key, {}))
+            fresh = mod_bridge.ingest(self, p, folder, bridge, self.event_files.setdefault(key, {}))
+            if fresh and s['export_events']:
+                try:
+                    import data_export
+
+                    world = (self.latest.get(key) or {}).get('world', '')
+                    data_export.write_events(p, s, world, fresh)
+                except OSError as error:
+                    self.export_errors[key] = 'Event export failed: ' + str(error)[:200]
             candidates = []
             for path in (folder / 'snapshot0.json', folder / 'snapshot1.json'):
                 try:
@@ -272,6 +287,9 @@ class TelemetryStore:
             engine_min=engine[1],
             engine_max=engine[2],
             fps=number(raw['UpdateFps'], 0, 100000),
+            # Lowest and highest whole second in the period; older mods send neither.
+            fps_min=number(raw.get('UpdateFpsMin', 0), 0, 100000) or None,
+            fps_max=number(raw.get('UpdateFpsMax', 0), 0, 100000) or None,
             frame_ms=number(raw['MeanFrameMs'], 0, 1e8),
             peak_ms=number(raw['PeakFrameMs'], 0, 1e8),
             slow_frames=int(number(raw.get('SlowFrames', 0), 0, 1e7)),
@@ -297,6 +315,16 @@ class TelemetryStore:
             self.ingest(p, record, now)
         t = self.status(p, now)
         data = t.get('sample') if t['connected'] else None
+        s = settings(p)
+        if s['export_metrics']:
+            try:
+                import data_export
+
+                totals = mod_bridge.summary(self, key, now - 86400)['totals'] if data else []
+                data_export.write_metrics(p, s, data_export.prometheus(p, data, metrics, totals, t['connected']))
+                self.export_errors.pop(key, None)
+            except OSError as error:
+                self.export_errors[key] = 'Metrics export failed: ' + str(error)[:200]
         with self.lock, self.db() as db:
             db.execute(
                 'INSERT OR REPLACE INTO metrics(profile,ts,cpu,ram,players,fps,frame,peak,engine) VALUES(?,?,?,?,?,?,?,?,?)',
@@ -328,8 +356,9 @@ class TelemetryStore:
         now = time.time() if now is None else now
         s = settings(p)
         data = self.latest.get(p['id'])
-        age = now - data['file_time'] if data else None
-        connected = bool(s['enabled'] and data and age is not None and 0 <= age <= max(30, s['interval'] * 4))
+        # A file written just now can carry a time a few milliseconds ahead of the clock that reads it.
+        age = max(0.0, now - data['file_time']) if data and now - data['file_time'] >= -5 else None
+        connected = bool(s['enabled'] and data and age is not None and age <= max(30, s['interval'] * 4))
         return dict(
             enabled=s['enabled'],
             connected=connected,
@@ -340,6 +369,7 @@ class TelemetryStore:
             else 'Disabled'
             if not s['enabled']
             else self.rejections.get(p['id'], 'Waiting for a fresh server-mod snapshot'),
+            export_error=self.export_errors.get(p['id'], ''),
         )
 
     def query(self, p, hours=1, layer=''):
