@@ -1,0 +1,5 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:minHeight="28dp" android:orientation="horizontal">
+    <ImageView android:id="@+id/dot" android:layout_width="8dp" android:layout_height="8dp" android:layout_marginEnd="10dp" android:importantForAccessibility="no" android:src="@drawable/widget_dot" />
+    <TextView android:id="@+id/name" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:textColor="@color/text" android:textSize="15sp" />
+    <TextView android:id="@+id/detail" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:maxLines="1" android:textColor="@color/muted" android:textSize="14sp" />
+</LinearLayout>

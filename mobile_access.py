@@ -385,13 +385,19 @@ class Gateway:
                 result = self.engine.analytics.query(p, 1)
                 # Mobile telemetry is aggregate only; no positions, names or loot.
                 return dict(history=result['history'], hours=1)
-            if method in ('report', 'log'):
+            if method in ('report', 'log', 'errors'):
                 if 'monitor' not in device['scopes']:
                     raise PermissionError('This device cannot read logs.')
-                from server_report import read_log, report
+                from server_report import find_errors, read_log, report
 
                 if method == 'report':
                     return report(p, self.engine.snapshot()['runtime'].get(p['id'], {}))
+                if method == 'errors':
+                    result = find_errors(p)
+                    for item in (*result['problems'], result['latest_crash_log'] or {}):
+                        if 'text' in item:
+                            item['text'] = self.engine.redact(item['text'])
+                    return result
                 result = read_log(p, body.get('kind'), body.get('lines', 100), body.get('search', ''))
                 return {**result, 'text': self.engine.redact(result['text'])}
             if method == 'action':
@@ -409,6 +415,11 @@ class Gateway:
             health = r.get('health') or {}
             answering = bool(health.get('responding'))
             request = p.get('shutdown_request') or {}
+            scheduled = r.get('launch', {}).get('restart_due')
+            if request.get('deadline'):
+                upcoming = 'restart' if request.get('restart') else 'stop'
+            else:
+                upcoming = 'restart' if scheduled else None
             servers.append(
                 dict(
                     id=p['id'],
@@ -417,12 +428,16 @@ class Gateway:
                     busy=r.get('busy', False),
                     uptime=r.get('uptime', 0),
                     cpu=r.get('cpu_percent'),
+                    cpu_share=r.get('cpu_share'),
+                    cpu_busiest_thread=r.get('cpu_busiest_thread'),
+                    cpu_allowed=r.get('cpu_allowed'),
                     ram=r.get('ram_mb'),
                     # Telemetry is optional; the Steam query answers without any mod.
                     players=health.get('players') if answering else sample.get('player_count'),
                     max_players=health.get('max_players') if answering else None,
                     fps=sample.get('engine_fps'),
-                    restart_at=request.get('deadline') or r.get('launch', {}).get('restart_due'),
+                    restart_at=request.get('deadline') or scheduled,
+                    next_action=upcoming,
                     countdown=bool(request.get('deadline')),
                     warning=r.get('resource_warning', ''),
                 )
@@ -459,6 +474,7 @@ class Gateway:
                     )
         return dict(
             at=time.time(),
+            host_cpu=snap.get('cpu') or None,
             version=snap['version'],
             build=snap['build'],
             servers=servers,
@@ -490,6 +506,11 @@ class Gateway:
             if type(minutes) is not int or not 1 <= minutes <= 60:
                 raise ValueError('Countdown must be 1–60 minutes.')
             params['minutes'] = minutes
+            replaces = body.get('replaces')
+            if replaces is not None:
+                if type(replaces) not in (int, float):
+                    raise ValueError('Invalid countdown to replace.')
+                params['_replaces'] = replaces
         if action == 'say':
             message = body.get('message', '')
             if not isinstance(message, str) or not 1 <= len(message) <= 240 or any(ord(c) < 32 for c in message):

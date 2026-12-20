@@ -23,11 +23,6 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
-import androidx.work.Constraints;
-import androidx.work.ExistingPeriodicWorkPolicy;
-import androidx.work.NetworkType;
-import androidx.work.PeriodicWorkRequest;
-import androidx.work.WorkManager;
 import com.google.zxing.integration.android.IntentIntegrator;
 import com.google.zxing.integration.android.IntentResult;
 import java.util.Collections;
@@ -36,7 +31,6 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -109,6 +103,7 @@ public final class MainActivity extends Activity {
         super.onPause();
         foreground = false;
         handler.removeCallbacks(refreshLoop);
+        StatusWidget.redraw(this); // the app may have fetched a newer status, or forgotten a PC
     }
 
     @Override
@@ -336,6 +331,33 @@ public final class MainActivity extends Activity {
             ui.add(cards, serverCard(server), shown++ == 0 ? 8 : 12);
         }
         if (shown == 0) ui.add(cards, ui.text("No servers match the search.", 15, Ui.MUTED), 16);
+        JSONObject host = lastStatus.optJSONObject("host_cpu");
+        JSONArray loads = host == null ? null : host.optJSONArray("cores");
+        if (loads != null && loads.length() > 0) {
+            LinearLayout card = ui.card();
+            card.addView(ui.title("CPU cores on the PC", 18));
+            ui.add(card, ui.text((fresh() ? "Everything on it uses " : "At last contact, everything on it used ")
+                    + Math.round(host.optDouble("total", 0)) + " % of all cores.", 14, Ui.MUTED), 4);
+            ui.add(card, ui.cores(loads), 12);
+            ui.add(cards, card, 12);
+        }
+    }
+
+    /** The server's own CPU use in words, or nothing from an older ServerLab on the PC. */
+    private static String cpuUse(JSONObject server, int cores) {
+        String text = "";
+        if (!server.isNull("cpu_share")) text = "Uses " + Math.round(server.optDouble("cpu_share")) + " % of the whole PC. ";
+        if (!server.isNull("cpu_busiest_thread")) {
+            int busiest = server.optInt("cpu_busiest_thread");
+            text += "Its busiest thread fills " + busiest + " % of one core. ";
+        }
+        JSONArray allowed = server.optJSONArray("cpu_allowed");
+        if (allowed != null && allowed.length() > 0 && allowed.length() < cores) {
+            StringBuilder list = new StringBuilder();
+            for (int i = 0; i < allowed.length(); i++) list.append(i == 0 ? "" : ", ").append(allowed.optInt(i));
+            text += "It may only use CPU " + list + ".";
+        }
+        return text.trim();
     }
 
     private LinearLayout serverCard(JSONObject server) {
@@ -355,7 +377,7 @@ public final class MainActivity extends Activity {
             color = Ui.STOPPED;
         }
         ui.add(card, ui.state(ui.text(state, 14, Ui.MUTED), color), 4);
-        if (running && restart > 0) ui.add(card, ui.text("Next planned stop or restart " + time(restart), 14, Ui.MUTED), 4);
+        if (running && restart > 0) ui.add(card, ui.text(upcoming(server) + time(restart), 14, Ui.MUTED), 4);
         if (!server.optString("warning").isEmpty()) ui.add(card, ui.text(server.optString("warning"), 14, Ui.WARNING), 6);
         if (running) {
             String players = number(server, "players", "");
@@ -363,21 +385,25 @@ public final class MainActivity extends Activity {
             String memory = server.isNull("ram") ? null : String.format(Locale.ROOT, "%.1f GB", server.optDouble("ram") / 1024);
             ui.share(card, 12, ui.metric("Players", players), ui.metric("Server FPS", number(server, "fps", "")));
             ui.share(card, 8, ui.metric("Memory", memory), ui.metric("CPU (100 % is one core)", number(server, "cpu", " %")));
+            JSONObject host = lastStatus.optJSONObject("host_cpu");
+            JSONArray loads = host == null ? null : host.optJSONArray("cores");
+            String use = cpuUse(server, loads == null ? 0 : loads.length());
+            if (!use.isEmpty()) ui.add(card, ui.text(use, 14, Ui.MUTED), 8);
         }
         JSONArray scopes = lastStatus.optJSONArray("scopes");
         boolean control = contains(scopes, "control");
         if (control && !running) {
-            Button start = ui.button("Start server", Ui.Kind.PRIMARY, () -> confirm(id, name, "start"));
+            Button start = ui.button("Start server", Ui.Kind.PRIMARY, () -> confirm(server, "start"));
             ui.enable(start, live && !working);
             ui.add(card, start, 12);
         } else if (control) {
-            Button again = ui.button("Restart…", Ui.Kind.NORMAL, () -> confirm(id, name, "restart"));
-            Button stop = ui.button("Stop…", Ui.Kind.DANGER, () -> confirm(id, name, "stop"));
+            Button again = ui.button("Restart…", Ui.Kind.NORMAL, () -> confirm(server, "restart"));
+            Button stop = ui.button("Stop…", Ui.Kind.DANGER, () -> confirm(server, "stop"));
             ui.enable(again, live && !working);
             ui.enable(stop, live && !working);
             ui.share(card, 12, again, stop);
             if (server.optBoolean("countdown", restart > 0)) {
-                Button cancel = ui.button("Cancel countdown", Ui.Kind.NORMAL, () -> confirm(id, name, "cancel_restart"));
+                Button cancel = ui.button("Cancel countdown", Ui.Kind.NORMAL, () -> confirm(server, "cancel_restart"));
                 ui.enable(cancel, live);
                 ui.add(card, cancel, 8);
             }
@@ -398,13 +424,24 @@ public final class MainActivity extends Activity {
         return card;
     }
 
-    private void confirm(String server, String name, String action) {
+    /** Older versions of ServerLab on the PC do not say which of the two is planned. */
+    private static String upcoming(JSONObject server) {
+        String action = server.optString("next_action");
+        return action.equals("stop") ? "Stops " : action.equals("restart") ? "Restarts " : "Next planned stop or restart ";
+    }
+
+    private void confirm(JSONObject status, String action) {
+        String server = status.optString("id");
+        String name = status.optString("name");
         boolean countdown = action.equals("restart") || action.equals("stop");
+        boolean replaces = countdown && status.optBoolean("countdown") && status.has("next_action");
+        double planned = status.optDouble("restart_at", 0);
         String verb = action.equals("start") ? "Start" : action.equals("restart") ? "Restart" : action.equals("stop") ? "Stop" : "Cancel countdown";
         LinearLayout body = dialogBody();
         EditText minutes = ui.input("Minutes");
         if (countdown) {
             body.addView(ui.text("Players get a warning first. This needs a working RCon connection on the server.", 15, Ui.MUTED));
+            if (replaces) ui.add(body, ui.text("A countdown is running: " + upcoming(status).toLowerCase(Locale.ROOT) + time(planned) + ". This replaces it.", 15, Ui.WARNING), 10);
             ui.add(body, ui.text("Minutes until the server " + (action.equals("stop") ? "stops" : "restarts") + " (1–60)", 14, Ui.TEXT), 14);
             minutes.setInputType(InputType.TYPE_CLASS_NUMBER);
             minutes.setFilters(new InputFilter[] {new InputFilter.LengthFilter(2)});
@@ -424,6 +461,7 @@ public final class MainActivity extends Activity {
                         int value = typed.isEmpty() ? 0 : Integer.parseInt(typed);
                         if (value < 1 || value > 60) throw new Exception("Choose a countdown from 1 to 60 minutes.");
                         command.put("minutes", value);
+                        if (replaces) command.put("replaces", planned);
                     }
                     send(command);
                 }))
@@ -583,16 +621,11 @@ public final class MainActivity extends Activity {
             vault.put("monitor", on);
             Vault.write(this, vault);
         }
-        if (!on) {
-            WorkManager.getInstance(this).cancelUniqueWork("cds-monitor");
-            return;
-        }
+        MonitorWorker.schedule(this);
+        if (!on) return;
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 44);
         }
-        Constraints online = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
-        PeriodicWorkRequest task = new PeriodicWorkRequest.Builder(MonitorWorker.class, 15, TimeUnit.MINUTES).setConstraints(online).build();
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork("cds-monitor", ExistingPeriodicWorkPolicy.UPDATE, task);
     }
 
     @Override

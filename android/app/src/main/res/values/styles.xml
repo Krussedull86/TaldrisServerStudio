@@ -2,6 +2,8 @@
     <color name="background">#0f1317</color>
     <color name="surface">#171d23</color>
     <color name="accent">#5fd6b8</color>
+    <color name="text">#e6eaed</color>
+    <color name="muted">#98a4ae</color>
     <style name="ServerLab" parent="android:Theme.Material.NoActionBar">
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:windowBackground">@color/background</item>

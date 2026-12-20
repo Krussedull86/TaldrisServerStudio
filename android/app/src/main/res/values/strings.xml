@@ -1,0 +1,3 @@
+<resources>
+    <string name="widget_description">Server status and players. Refreshes about every 15 minutes.</string>
+</resources>

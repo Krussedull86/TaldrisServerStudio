@@ -359,6 +359,15 @@ class Studio(QMainWindow):
             self.metrics[key] = (value, foot)
         l.addWidget(self.live_tiles)
 
+        from core_bars import CoreBars
+
+        self.core_card, cores = card('CPU cores')
+        self.core_total = label('', 'muted')
+        cores.addWidget(self.core_total)
+        self.core_bars = CoreBars()
+        cores.addWidget(self.core_bars)
+        l.addWidget(self.core_card)
+
         self.all_servers = QTableWidget(0, 5)
         self.all_servers.setHorizontalHeaderLabels(['Server', 'Status', 'Game port', 'Steam query', 'Folder'])
         self.all_servers.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -418,6 +427,16 @@ class Studio(QMainWindow):
         self.set_metric('memory', f'{ram / 1024:.1f} GB' if ram else '')
         cpu = live.get('cpu_percent')
         self.set_metric('cpu', '' if cpu is None else f'{cpu:.0f} %', '' if cpu is None else '100 % is one core')
+        from core_bars import describe
+
+        host = (getattr(self.manager, 'raw', None) or {}).get('cpu') or {}
+        self.core_card.setVisible(bool(host))
+        if host:
+            self.core_total.setText(
+                f'Everything on this PC uses {host["total"]:.0f} % of all cores. ' + describe(live, host)
+            )
+            self.core_total.setToolTip('Windows moves a server between cores. Choose fixed cores under Performance.')
+            self.core_bars.show_load(host['cores'], live.get('cpu_allowed'))
         due = record.get('restart_due')
         self.set_metric(
             'restart',
@@ -502,6 +521,8 @@ class Studio(QMainWindow):
             b.setEnabled(not running and not busy)
 
         self.live_tiles.setVisible(running)
+        if not running:
+            self.core_card.hide()
         if running:
             self.render_live(self.live(p), record or {})
         if self.current_page == 'overview' and time.monotonic() >= getattr(self, 'checks_due', 0):

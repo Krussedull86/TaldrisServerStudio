@@ -170,6 +170,37 @@ final class Ui {
         return tile;
     }
 
+    /** One bar per logical CPU, with the number below. */
+    View cores(JSONArray loads) {
+        StringBuilder spoken = new StringBuilder("Load per CPU.");
+        for (int i = 0; i < loads.length(); i++) spoken.append(" CPU ").append(i).append(": ").append(loads.optInt(i)).append(" percent.");
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        View view = new View(context) {
+            @Override
+            protected void onDraw(Canvas canvas) {
+                int count = loads.length();
+                int perRow = Math.min(count, 16);
+                int rows = (count + perRow - 1) / perRow;
+                float gap = dp(4), width = (getWidth() - gap * (perRow - 1)) / perRow, row = getHeight() / (float) rows;
+                paint.setTextAlign(Paint.Align.CENTER);
+                paint.setTextSize(dp(10));
+                for (int i = 0; i < count; i++) {
+                    float left = i % perRow * (width + gap), top = i / perRow * row, bottom = top + row - dp(16);
+                    int load = Math.min(100, loads.optInt(i));
+                    paint.setColor(FIELD);
+                    canvas.drawRoundRect(left, top, left + width, bottom, dp(3), dp(3), paint);
+                    paint.setColor(load >= 90 ? WARNING : ACCENT);
+                    canvas.drawRoundRect(left, bottom - (bottom - top) * load / 100f, left + width, bottom, dp(3), dp(3), paint);
+                    paint.setColor(MUTED);
+                    canvas.drawText(Integer.toString(i), left + width / 2, bottom + dp(12), paint);
+                }
+            }
+        };
+        view.setContentDescription(spoken);
+        view.setMinimumHeight(dp(72 * ((loads.length() + 15) / 16)));
+        return view;
+    }
+
     TextView tab(String name, int icon, Runnable action) {
         TextView view = text(name, 12, MUTED);
         view.setGravity(Gravity.CENTER);

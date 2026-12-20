@@ -122,6 +122,9 @@ class HostEngine:
         self.health = {}
         self.health_due = {}
         self.metric_procs = {}
+        from cpu_cores import CoreMeter
+
+        self.core_meter = CoreMeter()
         self.rcon_locks = {}
         self.pending_upgrade_exe = None
         self.fast_threads = []
@@ -228,6 +231,7 @@ class HostEngine:
                                 self.metric_procs[(record['pid'], record['started_wall'])] = proc
                             entry['ram_mb'] = round(proc.memory_info().rss / 1024**2)
                             entry['cpu_percent'] = round(proc.cpu_percent(None), 1)
+                            entry.update(self.core_meter.server(p['id'], entry['cpu_percent']))
                             entry['disk_free_gb'] = round(shutil.disk_usage(p['root']).free / 1024**3, 1)
                         except (psutil.Error, OSError):
                             pass
@@ -249,6 +253,7 @@ class HostEngine:
                 build=BUILD,
                 state=state,
                 runtime=runtime,
+                cpu=self.core_meter.host,
                 events=events,
                 event_id=self.event_id,
                 jobs=[j for j in self.jobs.values() if j['status'] in ('queued', 'running')]
@@ -559,8 +564,14 @@ class HostEngine:
             return 'Force-stop request sent.'
         if action in ('restart', 'stop'):
             with self.rcon_locks.setdefault(p['id'], threading.RLock()):
-                if params.get('_mobile_deadline') and p.get('shutdown_request'):
-                    raise ValueError('A countdown is already active. Cancel it before creating another one.')
+                active = p.get('shutdown_request')
+                if params.get('_mobile_deadline') and active:
+                    # A phone may replace the countdown it was showing, never one it has not seen.
+                    seen = params.get('_replaces')
+                    if active['phase'] == 'stopping':
+                        raise ValueError('The server is already shutting down.')
+                    if seen is None or abs(seen - active['deadline']) > 0.01:
+                        raise ValueError('Another countdown is active. Refresh the status and try again.')
                 if not self.manager.running(p):
                     raise ValueError('The server is not running.')
                 minutes = int(params.get('minutes', 10))
@@ -580,8 +591,10 @@ class HostEngine:
                     phase='countdown',
                     announced=[minutes],
                 )
+                if active and active.get('source') == 'mod_update':
+                    p['mod_restart_note'] = 'The announced mod restart was replaced by another countdown.'
                 self.manager.save()
-                return 'Countdown started.'
+                return 'Countdown changed.' if active else 'Countdown started.'
         if action == 'cancel_restart':
             with self.rcon_locks.setdefault(p['id'], threading.RLock()):
                 request = p.get('shutdown_request')
@@ -1470,6 +1483,13 @@ class HostEngine:
         now = time.time()
         events = self.manager.poll_processes()
         self.manager.performance.prune()
+        self.core_meter.sample(
+            {
+                p['id']: (self.manager.launches[p['id']]['pid'], self.manager.launches[p['id']]['started_wall'])
+                for p in self.manager.state['servers']
+                if self.manager.running(p) and p['id'] in self.manager.launches
+            }
+        )
         for event in events:
             p = self.profile(event['profile_id'])
             record = self.manager.launches[p['id']]
