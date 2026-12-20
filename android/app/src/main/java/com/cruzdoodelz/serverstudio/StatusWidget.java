@@ -76,7 +76,7 @@ public final class StatusWidget extends AppWidgetProvider {
         RemoteViews view = new RemoteViews(context.getPackageName(), R.layout.widget_row);
         view.setTextViewText(R.id.name, row.name);
         view.setTextViewText(R.id.detail, row.detail);
-        if (!row.detail.isEmpty() && Character.isDigit(row.detail.charAt(0))) view.setContentDescription(R.id.detail, "Running, players: " + row.detail);
+        if (!row.detail.isEmpty() && Character.isDigit(row.detail.charAt(0))) view.setContentDescription(R.id.detail, "Running, players: " + row.detail.replace(" · ⚠", ", warning").replace(" · ", ", "));
         if (row.color == 0) view.setViewVisibility(R.id.dot, View.INVISIBLE);
         else view.setInt(R.id.dot, "setColorFilter", row.color);
         return view;
@@ -110,7 +110,15 @@ public final class StatusWidget extends AppWidgetProvider {
                     detail = Integer.toString(server.optInt("players"));
                     if (server.optInt("max_players") > 0) detail += " / " + server.optInt("max_players");
                 }
-                (running ? rows : stopped).add(new Row(server.optString("name"), detail, running && live ? Ui.ACCENT : Ui.STOPPED));
+                // Server FPS: rounds per second, thousands on an idle server, so shown as 19k.
+                if (running && !server.isNull("fps")) {
+                    double fps = server.optDouble("fps");
+                    detail += " · " + (fps >= 1000 ? Math.round(fps / 1000) + "k" : Long.toString(Math.round(fps))) + " FPS";
+                }
+                boolean warning = !server.optString("warning").isEmpty();
+                if (warning) detail += " · ⚠";
+                int color = running && live ? (warning ? Ui.WARNING : Ui.ACCENT) : Ui.STOPPED;
+                (running ? rows : stopped).add(new Row(server.optString("name"), detail, color));
             }
         }
         rows.addAll(stopped);
