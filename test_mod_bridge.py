@@ -86,6 +86,13 @@ class BridgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mod_bridge.extras(dict(Commands=['a'] * 51), 15360)
 
+    def test_fixed_engine_fps_is_replaced_by_the_measured_rate(self):
+        raw = dict(Schema=1, BridgeId=BRIDGE, Session='s', Sequence=1, Uptime=5, MeanFrameMs=1, PeakFrameMs=2)
+        fixed = dict(EngineFps=14.29, EngineMinFps=14.29, EngineMaxFps=14.29, UpdateFps=1000)
+        real = dict(EngineFps=40, EngineMinFps=20, EngineMaxFps=60, UpdateFps=41)
+        self.assertEqual(TelemetryStore.validate({**raw, **fixed}, BRIDGE, self.p)['engine_fps'], 1000)
+        self.assertEqual(TelemetryStore.validate({**raw, **real}, BRIDGE, self.p)['engine_fps'], 40)
+
     def answer(self, **fields):
         target = self.folder / 'command.json'
         end = time.monotonic() + 5

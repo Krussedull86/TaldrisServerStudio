@@ -255,6 +255,11 @@ class TelemetryStore:
             if not isinstance(name, str) or not re.fullmatch('[A-Za-z0-9_]{1,128}', name):
                 raise ValueError('Invalid item type.')
             points.append(dict(type=name, x=number(v['X'], 0, size), z=number(v['Z'], 0, size)))
+        engine = [number(raw.get(k, 0), 0, 100000) for k in ('EngineFps', 'EngineMinFps', 'EngineMaxFps')]
+        measured = number(raw['UpdateFps'], 0, 100000)
+        # DayZ 1.30 can report one fixed engine value (14.29) however fast the server runs. Real frames always vary.
+        if engine[0] == engine[1] == engine[2] and not 0.5 <= engine[0] / max(measured, 0.001) <= 2:
+            engine = [measured] * 3
         return dict(
             **mod_bridge.extras(raw, size),
             schema=1,
@@ -263,9 +268,9 @@ class TelemetryStore:
             uptime=number(raw['Uptime'], 0, 1e10),
             world=str(raw.get('WorldName', raw.get('World', '')))[:80],
             world_size=number(raw.get('WorldSize', size), 1, 1000000),
-            engine_fps=number(raw.get('EngineFps', 0), 0, 100000),
-            engine_min=number(raw.get('EngineMinFps', 0), 0, 100000),
-            engine_max=number(raw.get('EngineMaxFps', 0), 0, 100000),
+            engine_fps=engine[0],
+            engine_min=engine[1],
+            engine_max=engine[2],
             fps=number(raw['UpdateFps'], 0, 100000),
             frame_ms=number(raw['MeanFrameMs'], 0, 1e8),
             peak_ms=number(raw['PeakFrameMs'], 0, 1e8),
