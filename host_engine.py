@@ -314,7 +314,17 @@ class HostEngine:
                     for k in change['fields']
                 ) and (self.manager.running(p) or p['id'] in self.manager.busy):
                     raise ValueError('Stop the server before changing server settings.')
-                if 'telemetry' in change['fields'] and self.manager.running(p):
+                export = {'export_metrics', 'export_events', 'export_folder'}
+
+                def collection(value):
+                    return {k: v for k, v in (value or {}).items() if k not in export}
+
+                # Export files are written by ServerLab itself, so they can change while the server runs.
+                if (
+                    'telemetry' in change['fields']
+                    and self.manager.running(p)
+                    and collection(p.get('telemetry')) != collection(candidate.get('telemetry'))
+                ):
                     raise ValueError(
                         'Stop the server before changing telemetry collection settings, then install/update the bridge.'
                     )
