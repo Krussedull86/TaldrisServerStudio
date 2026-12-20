@@ -70,10 +70,18 @@ class OperationsStudio(ReleaseStudio):
         self.dzsa_auto = QCheckBox('Check automatically after every start / restart')
         c.addWidget(self.dzsa_auto)
         self.dzsa_ip = QLineEdit()
-        self.dzsa_ip.setPlaceholderText('Public IPv4 address, without port')
+        self.dzsa_ip.setPlaceholderText('Empty: found automatically. Or enter a public IPv4 address, without port')
         form = QFormLayout()
         form.addRow('Public server IP', self.dzsa_ip)
         c.addLayout(form)
+        c.addWidget(
+            label(
+                'With the field empty, ServerLab asks api.ipify.org and checkip.amazonaws.com which address '
+                'this network has, before each check. They only see that address. Enter it by hand if the '
+                'server uses a different internet connection or a VPN.',
+                'muted',
+            )
+        )
         c.addLayout(
             button_row(
                 button('Save DZSA settings', self.action(self.save_dzsa)),
@@ -138,7 +146,7 @@ class OperationsStudio(ReleaseStudio):
         import webbrowser
         from dzsa_check import endpoint
 
-        webbrowser.open('https://dayzsalauncher.com/#/servercheck/' + endpoint(self.p))
+        webbrowser.open('https://dayzsalauncher.com/#/servercheck/' + endpoint(self.p, self.events.put))
 
     def manual_maintenance(self):
         if self.manager.running(self.p):

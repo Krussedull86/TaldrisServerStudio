@@ -110,8 +110,16 @@ class LootWorkspace(QWidget):
                 return url == entry
 
             def javaScriptConsoleMessage(self, level, message, line, source):
-                if level == QWebEnginePage.JavaScriptConsoleMessageLevel.ErrorMessageLevel:
-                    self.parent().studio.events.put('Loot editor: ' + message)
+                if level != QWebEnginePage.JavaScriptConsoleMessageLevel.ErrorMessageLevel:
+                    return
+                # Autosave repeats a failure every minute; report the same error at most every 10 minutes.
+                now = time.monotonic()
+                seen = getattr(self, 'reported', {})
+                self.reported = {k: v for k, v in seen.items() if now - v < 600}
+                if message in self.reported:
+                    return
+                self.reported[message] = now
+                self.parent().studio.events.put('Loot editor: ' + message)
 
         self.web_profile = QWebEngineProfile('CruzDoodelZLoot', self)
         self.web_profile.setPersistentStoragePath(str(Path(self.studio.manager.home) / 'loot_browser'))
