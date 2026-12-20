@@ -1,7 +1,10 @@
 """Local owner controls for opt-in Android pairing and gateway configuration."""
 
 import json
+import shutil
+import sys
 import time
+from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import (
@@ -17,6 +20,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QHeaderView,
     QDialog,
+    QFileDialog,
     QPlainTextEdit,
     QMessageBox,
     QApplication,
@@ -86,6 +90,21 @@ class MobilePage(QScrollArea):
         )
         layout.addWidget(box)
         box, c = card(
+            'Connect an AI assistant',
+            'Let an assistant on this or another machine look after the servers selected above. It can read status, mods, crash files and logs, but never start, stop or change anything.',
+        )
+        row = QHBoxLayout()
+        row.addWidget(button('Save connector file…', lambda: studio.guard(self.save_connector)))
+        row.addWidget(button('Create assistant invitation', lambda: studio.guard(self.pair_assistant), 'primary'))
+        c.addLayout(row)
+        c.addWidget(
+            label(
+                'Logs can contain player names and chat, which the assistant and its AI provider will see. Addresses and player IDs are masked. Access expires after 90 days and can be revoked below.',
+                'muted',
+            )
+        )
+        layout.addWidget(box)
+        box, c = card(
             'Paired devices', 'Removing a device blocks future API requests. Already accepted server jobs may finish.'
         )
         self.table = QTableWidget(0, 4)
@@ -95,7 +114,7 @@ class MobilePage(QScrollArea):
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setMinimumHeight(180)
         c.addWidget(self.table)
-        c.addWidget(button('Revoke selected phone', lambda: studio.guard(self.revoke), 'danger'))
+        c.addWidget(button('Revoke selected device', lambda: studio.guard(self.revoke), 'danger'))
         layout.addWidget(box)
         layout.addStretch()
         self.boxes = {}
@@ -173,6 +192,47 @@ class MobilePage(QScrollArea):
         )
         self.call('mobile_pair', params, self.show_pair)
 
+    def save_connector(self):
+        source = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent)) / 'serverlab_mcp.py'
+        target, _ = QFileDialog.getSaveFileName(self, 'Save connector file', 'serverlab_mcp.py', 'Python (*.py)')
+        if target:
+            shutil.copyfile(source, target)
+            self.status.setText('Connector file saved. Copy it to the machine where the assistant runs.')
+
+    def pair_assistant(self):
+        servers = [key for key, b in self.boxes.items() if b.isChecked()]
+        self.call('mobile_pair', dict(servers=servers, scopes=['read', 'monitor']), self.show_assistant)
+
+    def show_assistant(self, data):
+        raw = json.dumps(data, separators=(',', ':'))
+        d = QDialog(self)
+        d.setWindowTitle('Connect an AI assistant')
+        layout = QVBoxLayout(d)
+        layout.addWidget(
+            label(
+                'On the machine where the assistant runs, open a terminal in the folder with the connector file and run:',
+                'muted',
+            )
+        )
+        command = QLineEdit('python serverlab_mcp.py pair')
+        command.setReadOnly(True)
+        layout.addWidget(command)
+        layout.addWidget(label('Then paste this invitation. It works once and expires in five minutes.', 'muted'))
+        text = QPlainTextEdit(raw)
+        text.setReadOnly(True)
+        text.setMaximumHeight(100)
+        layout.addWidget(text)
+        layout.addWidget(button('Copy invitation', lambda: QApplication.clipboard().setText(raw), 'primary'))
+        layout.addWidget(
+            label('Paste it in the terminal only, never in a chat with the assistant: it gives access.', 'muted')
+        )
+        layout.addWidget(button('Close', d.accept))
+        timer = QTimer(d)
+        timer.setSingleShot(True)
+        timer.timeout.connect(d.reject)
+        timer.start(max(1, int((data['expires'] - time.time()) * 1000)))
+        d.exec()
+
     def show_pair(self, data):
         import qrcode
 
@@ -221,12 +281,12 @@ class MobilePage(QScrollArea):
     def revoke(self):
         index = self.table.currentRow()
         if index < 0:
-            raise ValueError('Select a phone first.')
+            raise ValueError('Select a device first.')
         d = self.devices[index]
         if (
             QMessageBox.question(
                 self,
-                'Revoke phone',
+                'Revoke device',
                 'Remove access for ' + d['name'] + '?',
                 QMessageBox.Yes | QMessageBox.Cancel,
                 QMessageBox.Cancel,

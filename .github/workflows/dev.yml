@@ -48,7 +48,7 @@ jobs:
           BUILD: ${{ github.run_number }}
           REPOSITORY: ${{ github.repository }}
         run: python scripts/release.py stamp
-      - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --collect-data certifi --collect-data discord --hidden-import win32timezone --hidden-import servicemanager --add-data "loot_web;loot_web" --add-data "loot_maps;loot_maps" --collect-all winpty --add-data "assets;assets" --icon assets/dzsa_tools.ico --add-data "dayz_telemetry;dayz_telemetry" --name TaldrisServerStudio app.py
+      - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --collect-data certifi --collect-data discord --hidden-import win32timezone --hidden-import servicemanager --add-data "loot_web;loot_web" --add-data "serverlab_mcp.py;." --add-data "loot_maps;loot_maps" --collect-all winpty --add-data "assets;assets" --icon assets/dzsa_tools.ico --add-data "dayz_telemetry;dayz_telemetry" --name TaldrisServerStudio app.py
       - name: Smoke test integrated loot editor
         timeout-minutes: 3
         shell: pwsh

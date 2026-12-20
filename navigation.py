@@ -25,7 +25,7 @@ PAGES = {
     'performance': Page('Performance', 'Insight', 'CPU, priority and memory limits.'),
     'analytics': Page('Live analytics', 'Insight', 'FPS, resource use and player history.'),
     'discord': Page('Discord & service', 'Remote', 'Discord bot, permissions and the Windows service.', False),
-    'mobile': Page('Android access', 'Remote', 'Pair phones and manage their access.', False),
+    'mobile': Page('Android access', 'Remote', 'Pair phones and AI assistants, and manage their access.', False),
     'setup': Page('Get started', 'System', 'Install a server from an empty folder.'),
     'settings': Page('Server settings', 'System', 'Folders, ports and launch options.'),
     'updates': Page('Program updates', 'System', 'Update ServerLab and its background agent.', False),
