@@ -13,7 +13,9 @@ def run(report):
     from loot_workspace import LootWorkspace
 
     app = QApplication.instance() or QApplication([])
-    temp = tempfile.TemporaryDirectory()
+    # WebEngine may still write its profile while we clean up. An uncaught error here would open
+    # a dialog in the windowed build and block CI, so leftovers are left to the system temp folder.
+    temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
     studio = QWidget()
     studio.manager = types.SimpleNamespace(home=Path(temp.name), state={'servers': []})
     studio.p = {'id': 'smoke', 'name': 'Smoke server'}
