@@ -180,6 +180,18 @@ class MapWorkbench(QWidget):
             box.toggled.connect(
                 lambda: self.draw_live(getattr(self.studio, 'analytics_cache', {}).get(self.studio.p['id'], {}))
             )
+        self.live_vehicles = QCheckBox('Vehicles')
+        live.addWidget(self.live_vehicles)
+        self.live_vehicles.toggled.connect(
+            lambda: self.draw_live(getattr(self.studio, 'analytics_cache', {}).get(self.studio.p['id'], {}))
+        )
+        from mod_bridge import NAMES
+
+        self.event_layer = QComboBox()
+        self.event_layer.addItem('No event heatmap', '')
+        for kind, name in NAMES.items():
+            self.event_layer.addItem(name, kind)
+        live.addWidget(self.event_layer)
         self.live_status = label('Telemetry: not connected', 'muted')
         live.addWidget(self.live_status)
         layout.insertLayout(2, live)
@@ -323,8 +335,29 @@ class MapWorkbench(QWidget):
                 item.setZValue(3)
                 item.setToolTip(f"Occupancy: {point['seconds']:.0f} player-seconds / 100 m cell")
                 self.live_items.append(item)
+        places = data.get('layer', []) if data.get('layer_type') == self.event_layer.currentData() else []
+        if places:
+            maximum = max(v['count'] for v in places)
+            width = 100 / float(self.studio.p['map_size']) * 1000
+            for point in places:
+                x, y = self.world_to_scene(point['x'], point['z'])
+                color = QColor('#f09a93')
+                color.setAlpha(int(50 + 160 * point['count'] / max(1, maximum)))
+                item = scene.addRect(x - width / 2, y - width / 2, width, width, QPen(Qt.NoPen), QBrush(color))
+                item.setZValue(3)
+                item.setToolTip(f'{self.event_layer.currentText()}: {point["count"]:.0f} in this 100 m square')
+                self.live_items.append(item)
         if not sample:
             return
+        if self.live_vehicles.isChecked():
+            for point in sample.get('vehicles', []):
+                x, y = self.world_to_scene(point['x'], point['z'])
+                item = scene.addRect(-4, -4, 8, 8, QPen(QColor('#fff3d6')), QBrush(QColor('#e9b863')))
+                item.setPos(x, y)
+                item.setFlag(QGraphicsItem.ItemIgnoresTransformations)
+                item.setZValue(5)
+                item.setToolTip(html.escape(point['type']) + f' — condition {point["health"]:.0f} %')
+                self.live_items.append(item)
         if abs(sample['world_size'] - float(self.studio.p['map_size'])) > 1:
             self.live_status.setText('Telemetry connected — map size differs from game world; check map calibration')
         if self.live_loot.isChecked() and sample['loot_age'] <= 60:
