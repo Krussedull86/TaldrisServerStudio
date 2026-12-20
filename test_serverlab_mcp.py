@@ -87,10 +87,53 @@ class ConnectorTests(unittest.TestCase):
         self.assertEqual(self.post('/v1/request', dict(method='report', server='two'), token)[0], 403)
         self.assertEqual(self.engine.sent, [])
 
-    def test_assistant_access_cannot_be_mixed_with_commands(self):
-        for scopes in (('read', 'monitor', 'control'), ('read', 'monitor', 'message')):
+    def test_assistant_may_never_message_players(self):
+        for scopes in (('read', 'monitor', 'message'), ('read', 'monitor', 'control', 'message')):
             with self.assertRaises(ValueError):
                 self.invite(scopes=scopes)
+
+    def test_read_only_assistant_gets_no_control_tools(self):
+        self.pair()
+        names = {t['name'] for t in self.talk(dict(jsonrpc='2.0', id=1, method='tools/list'))[0]['result']['tools']}
+        self.assertNotIn('stop_server', names)
+        self.assertIn('Unknown tool', str(self.talk(self.call('stop_server', server='one', owner_approved=True))))
+
+    def call(self, name, **arguments):
+        return dict(jsonrpc='2.0', id=1, method='tools/call', params=dict(name=name, arguments=arguments))
+
+    def test_control_tools_need_the_owners_yes_and_use_a_countdown(self):
+        self.pair(scopes=('read', 'monitor', 'control'))
+        answers = self.talk(
+            dict(jsonrpc='2.0', id=0, method='initialize', params=dict(protocolVersion='2025-06-18')),
+            dict(jsonrpc='2.0', id=1, method='tools/list'),
+        )
+        self.assertIn('wait for a clear yes', answers[0]['result']['instructions'])
+        tools = {t['name']: t for t in answers[1]['result']['tools']}
+        self.assertTrue(tools['stop_server']['annotations']['destructiveHint'])
+        self.assertTrue(tools['list_servers']['annotations']['readOnlyHint'])
+        self.assertIn('Not done', self.use('stop_server', server='Chernarus', owner_approved=False))
+        self.assertEqual(self.engine.sent, [])
+        self.assertIn('not running', self.use('stop_server', server='Chernarus', owner_approved=True))
+        self.assertIn('no countdown', self.use('cancel_restart', server='Chernarus', owner_approved=True))
+        done = self.use('start_server', server='Chernarus', owner_approved=True)
+        self.assertEqual((done['action'], self.engine.sent[-1][:2]), ('start', ('start', 'one')))
+        self.engine.runtime = dict(one=dict(running=True))
+        self.assertIn('already running', self.use('start_server', server='Chernarus', owner_approved=True))
+        self.use('restart_server', server='Chernarus', minutes=5, owner_approved=True)
+        self.assertEqual((self.engine.sent[-1][0], self.engine.sent[-1][2]['minutes']), ('restart', 5))
+        self.assertIn('1 to 60', self.use('stop_server', server='Chernarus', minutes=0, owner_approved=True))
+        self.assertIn('Choose one server', self.use('stop_server', server='Livonia', owner_approved=True))
+
+    def test_running_countdown_is_only_replaced_when_asked(self):
+        self.pair(scopes=('read', 'monitor', 'control'))
+        self.engine.runtime = dict(one=dict(running=True))
+        self.engine.servers[0]['shutdown_request'] = dict(deadline=1500.5, restart=True)
+        self.assertIn('replace_countdown', self.use('stop_server', server='Chernarus', owner_approved=True))
+        self.assertEqual(self.engine.sent, [])
+        self.use('stop_server', server='Chernarus', replace_countdown=True, owner_approved=True)
+        self.assertEqual(self.engine.sent[-1][2]['_replaces'], 1500.5)
+        self.use('cancel_restart', server='Chernarus', owner_approved=True)
+        self.assertEqual(self.engine.sent[-1][0], 'cancel_restart')
 
     def test_phones_cannot_read_logs_and_phone_invitations_are_refused(self):
         token = Phone.pair(self)
