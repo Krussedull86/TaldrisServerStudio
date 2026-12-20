@@ -428,6 +428,9 @@ class Gateway:
                     busy=r.get('busy', False),
                     uptime=r.get('uptime', 0),
                     cpu=r.get('cpu_percent'),
+                    cpu_share=r.get('cpu_share'),
+                    cpu_busiest_thread=r.get('cpu_busiest_thread'),
+                    cpu_allowed=r.get('cpu_allowed'),
                     ram=r.get('ram_mb'),
                     # Telemetry is optional; the Steam query answers without any mod.
                     players=health.get('players') if answering else sample.get('player_count'),
@@ -471,6 +474,7 @@ class Gateway:
                     )
         return dict(
             at=time.time(),
+            host_cpu=snap.get('cpu') or None,
             version=snap['version'],
             build=snap['build'],
             servers=servers,

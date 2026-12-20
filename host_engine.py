@@ -122,6 +122,9 @@ class HostEngine:
         self.health = {}
         self.health_due = {}
         self.metric_procs = {}
+        from cpu_cores import CoreMeter
+
+        self.core_meter = CoreMeter()
         self.rcon_locks = {}
         self.pending_upgrade_exe = None
         self.fast_threads = []
@@ -228,6 +231,7 @@ class HostEngine:
                                 self.metric_procs[(record['pid'], record['started_wall'])] = proc
                             entry['ram_mb'] = round(proc.memory_info().rss / 1024**2)
                             entry['cpu_percent'] = round(proc.cpu_percent(None), 1)
+                            entry.update(self.core_meter.server(p['id'], entry['cpu_percent']))
                             entry['disk_free_gb'] = round(shutil.disk_usage(p['root']).free / 1024**3, 1)
                         except (psutil.Error, OSError):
                             pass
@@ -249,6 +253,7 @@ class HostEngine:
                 build=BUILD,
                 state=state,
                 runtime=runtime,
+                cpu=self.core_meter.host,
                 events=events,
                 event_id=self.event_id,
                 jobs=[j for j in self.jobs.values() if j['status'] in ('queued', 'running')]
@@ -1478,6 +1483,13 @@ class HostEngine:
         now = time.time()
         events = self.manager.poll_processes()
         self.manager.performance.prune()
+        self.core_meter.sample(
+            {
+                p['id']: (self.manager.launches[p['id']]['pid'], self.manager.launches[p['id']]['started_wall'])
+                for p in self.manager.state['servers']
+                if self.manager.running(p) and p['id'] in self.manager.launches
+            }
+        )
         for event in events:
             p = self.profile(event['profile_id'])
             record = self.manager.launches[p['id']]

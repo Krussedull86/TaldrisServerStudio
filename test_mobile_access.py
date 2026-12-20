@@ -29,6 +29,7 @@ class Engine:
         self.servers = [dict(id='one', name='Chernarus'), dict(id='two', name='Livonia')]
         self.manager = types.SimpleNamespace(state=dict(servers=self.servers))
         self.runtime = {}
+        self.cpu = {}
         self.jobs = {}
         self.sent = []
         self.analytics = types.SimpleNamespace(query=lambda p, hours: dict(history=[dict(cpu=1)], players=['Secret']))
@@ -43,7 +44,7 @@ class Engine:
         return next(p for p in self.servers if p['id'] == key)
 
     def snapshot(self):
-        return dict(version='test', build=1, state=dict(servers=self.servers), runtime=self.runtime)
+        return dict(version='test', build=1, state=dict(servers=self.servers), runtime=self.runtime, cpu=self.cpu)
 
     def enqueue(self, action, server, params, actor):
         self.sent.append((action, server, params, actor))
@@ -200,6 +201,16 @@ class GatewayTests(unittest.TestCase):
             self.engine.servers[0]['shutdown_request'] = dict(deadline=1500, restart=restart)
             server = self.status(token)['servers'][0]
             self.assertEqual((server['restart_at'], server['countdown'], server['next_action']), (1500, True, action))
+
+    def test_cpu_cores_reach_the_phone(self):
+        token = self.pair()
+        self.assertIsNone(self.status(token)['host_cpu'])
+        self.engine.cpu = dict(total=25.1, cores=[90, 10, 0, 0])
+        self.engine.runtime = dict(one=dict(running=True, cpu_share=26, cpu_busiest_thread=96, cpu_allowed=[0, 1]))
+        answer = self.status(token)
+        self.assertEqual(answer['host_cpu'], self.engine.cpu)
+        server = answer['servers'][0]
+        self.assertEqual((server['cpu_share'], server['cpu_busiest_thread'], server['cpu_allowed']), (26, 96, [0, 1]))
 
     def test_replacing_a_countdown_names_the_one_on_screen(self):
         token = self.pair()

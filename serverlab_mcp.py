@@ -51,7 +51,11 @@ TOOLS = [
         'list_servers',
         'List servers',
         'Current state of every DayZ server this assistant may see: running, uptime in seconds, players, server FPS, '
-        'CPU (100 is one core), memory in MB and warnings. '
+        'CPU (100 is one core), memory in MB and warnings. cpu_share is the percentage of the whole computer, and '
+        'cpu_busiest_thread is how much of one core the busiest thread fills. Near 100 is normal without an FPS limit, '
+        'also on an empty server, and only a problem when server FPS is low. '
+        'host_cpu is the load of everything on the computer, per logical CPU. Windows moves threads between CPUs, '
+        'so it cannot be said which one a server uses; cpu_allowed lists those it may use. '
         'restart_at is when the next planned event happens, and next_action says whether it is a stop or a restart. '
         'A null value means it is not measured, not that it is zero.',
     ),
@@ -228,6 +232,7 @@ class Connector:
             return dict(
                 at=status['at'],
                 servers=status['servers'],
+                host_cpu=status.get('host_cpu'),
                 serverlab=f'{status["version"]} build {status["build"]}',
                 access_expires=self.expires,
             )

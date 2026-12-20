@@ -331,6 +331,33 @@ public final class MainActivity extends Activity {
             ui.add(cards, serverCard(server), shown++ == 0 ? 8 : 12);
         }
         if (shown == 0) ui.add(cards, ui.text("No servers match the search.", 15, Ui.MUTED), 16);
+        JSONObject host = lastStatus.optJSONObject("host_cpu");
+        JSONArray loads = host == null ? null : host.optJSONArray("cores");
+        if (loads != null && loads.length() > 0) {
+            LinearLayout card = ui.card();
+            card.addView(ui.title("CPU cores on the PC", 18));
+            ui.add(card, ui.text((fresh() ? "Everything on it uses " : "At last contact, everything on it used ")
+                    + Math.round(host.optDouble("total", 0)) + " % of all cores.", 14, Ui.MUTED), 4);
+            ui.add(card, ui.cores(loads), 12);
+            ui.add(cards, card, 12);
+        }
+    }
+
+    /** The server's own CPU use in words, or nothing from an older ServerLab on the PC. */
+    private static String cpuUse(JSONObject server, int cores) {
+        String text = "";
+        if (!server.isNull("cpu_share")) text = "Uses " + Math.round(server.optDouble("cpu_share")) + " % of the whole PC. ";
+        if (!server.isNull("cpu_busiest_thread")) {
+            int busiest = server.optInt("cpu_busiest_thread");
+            text += "Its busiest thread fills " + busiest + " % of one core. ";
+        }
+        JSONArray allowed = server.optJSONArray("cpu_allowed");
+        if (allowed != null && allowed.length() > 0 && allowed.length() < cores) {
+            StringBuilder list = new StringBuilder();
+            for (int i = 0; i < allowed.length(); i++) list.append(i == 0 ? "" : ", ").append(allowed.optInt(i));
+            text += "It may only use CPU " + list + ".";
+        }
+        return text.trim();
     }
 
     private LinearLayout serverCard(JSONObject server) {
@@ -358,6 +385,10 @@ public final class MainActivity extends Activity {
             String memory = server.isNull("ram") ? null : String.format(Locale.ROOT, "%.1f GB", server.optDouble("ram") / 1024);
             ui.share(card, 12, ui.metric("Players", players), ui.metric("Server FPS", number(server, "fps", "")));
             ui.share(card, 8, ui.metric("Memory", memory), ui.metric("CPU (100 % is one core)", number(server, "cpu", " %")));
+            JSONObject host = lastStatus.optJSONObject("host_cpu");
+            JSONArray loads = host == null ? null : host.optJSONArray("cores");
+            String use = cpuUse(server, loads == null ? 0 : loads.length());
+            if (!use.isEmpty()) ui.add(card, ui.text(use, 14, Ui.MUTED), 8);
         }
         JSONArray scopes = lastStatus.optJSONArray("scopes");
         boolean control = contains(scopes, "control");
