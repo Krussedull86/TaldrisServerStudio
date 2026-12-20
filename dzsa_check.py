@@ -29,15 +29,30 @@ def validate_settings(profile):
             raise ValueError('DZSA needs a public IPv4 address, not a local or private address.')
 
 
-def endpoint(profile):
+def query_port(profile):
     validate_settings(profile)
-    if not profile.get('dzsa_public_ip'):
-        raise ValueError('Configure the public IPv4 address under Automation → DZSA Launcher.')
     text = (Path(profile['root']) / profile['config']).read_text('utf-8-sig')
     ports = re.findall(r'\bsteamQueryPort\s*=\s*(\d+)\s*;', mask_config(text), re.I)
     if len(ports) != 1 or not 1 <= int(ports[0]) <= 65535:
         raise ValueError('Set one valid steamQueryPort in the server configuration.')
-    return profile['dzsa_public_ip'] + ':' + str(int(ports[0]))
+    return int(ports[0])
+
+
+def address(profile, log=None):
+    """The address entered by the owner, or this network's public address when the field is empty."""
+    if profile.get('dzsa_public_ip'):
+        return profile['dzsa_public_ip']
+    from public_ip import detect
+
+    found, previous = detect()
+    if previous and log:
+        log('DZSA • The public IP address changed from ' + previous + ' to ' + found + '.')
+    return found
+
+
+def endpoint(profile, log=None):
+    port = query_port(profile)
+    return address(profile, log) + ':' + str(port)
 
 
 def submit(target):
@@ -123,9 +138,6 @@ class LauncherChecks:
             if not p.get('dzsa_auto_check', True) and not row['manual']:
                 row.update(state='disabled', message='Automatic DZSA check is disabled.')
                 return
-            if not p.get('dzsa_public_ip'):
-                row.update(state='configure', message='Set the public IPv4 address under Automation → DZSA Launcher.')
-                return
             if row['state'] in ('success', 'failed', 'stopped', 'disabled', 'configure'):
                 return
             if row['inflight']:
@@ -143,22 +155,28 @@ class LauncherChecks:
             ):
                 return
             try:
-                target = endpoint(p)
+                port = query_port(p)
             except (ValueError, OSError) as error:
                 row.update(state='failed', message=str(error))
                 return
             row.update(
                 state='checking',
-                message='Asking DZSA to check ' + target + '…',
-                endpoint=target,
+                message='Asking DZSA to check the server…'
+                if not p.get('dzsa_public_ip')
+                else 'Asking DZSA to check ' + p['dzsa_public_ip'] + ':' + str(port) + '…',
                 inflight=True,
                 attempts=row['attempts'] + 1,
             )
-            thread = threading.Thread(target=self._send, args=(key, row, target), daemon=True, name='dzsa-servercheck')
+            thread = threading.Thread(target=self._send, args=(key, row, p, port), daemon=True, name='dzsa-servercheck')
             thread.start()
 
-    def _send(self, key, row, target):
+    def _send(self, key, row, p, port):
+        target = ''
         try:
+            # Looking up the public address is a network call, so it happens here and not under the lock.
+            target = address(p, self.engine.log) + ':' + str(port)
+            with self.lock:
+                row['endpoint'] = target
             message = submit(target)
             success = True
         except (ValueError, OSError) as error:

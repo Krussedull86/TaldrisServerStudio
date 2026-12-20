@@ -332,6 +332,7 @@ class SuiteStudio(OperationsStudio):
             + dzsa.get('state', 'idle').upper()
             + ' • '
             + dzsa.get('message', 'Start the server to run its configured check.')
+            + ('\nAddress: ' + dzsa['endpoint'] if dzsa.get('endpoint') else '')
             + '\nAttempts: '
             + str(dzsa.get('attempts', 0))
         )
