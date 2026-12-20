@@ -134,7 +134,8 @@ class MobilePage(QScrollArea):
         self.port.setValue(s['port'])
         self.url.setText(s['public_url'])
         self.firewall.setChecked(s['auto_firewall'])
-        self.pin.setText(data['fingerprint'])
+        pin = data['fingerprint']  # grouped like on the phone, so the two are easy to compare
+        self.pin.setText(' '.join(pin[i : i + 4] for i in range(0, len(pin), 4)))
         self.status.setText(
             ('Listening on TCP ' + str(s['port']) if data['listening'] else 'Not listening')
             + (' • ' + data['error'] if data['error'] else '')

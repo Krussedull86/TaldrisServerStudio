@@ -24,4 +24,5 @@ android/app/build/
 *.apk
 *.jks
 *.keystore
+*.p12
 android/.signing/

@@ -45,7 +45,9 @@ Disable the gateway and save to stop listening and remove its owned Windows Fire
 
 The dev workflow builds both Windows EXE and native Android APK, then publishes them together with SHA-256 checksums. Android uses Java 17, Gradle 8.11.1, AGP 8.9.2 and SDK 35. From a machine with that toolchain: `cd android` then `gradle :app:assembleDebug`.
 
-Development signing uses an explicitly generated key at `android/.signing/debug.keystore`, selected by Gradle and cached in GitHub Actions. The 0.11.0 prototype did not persist its key correctly and may require uninstall/re-pair once. If that cache is lost, Android may require uninstall/re-pair before accepting a differently signed development build. A production distribution requires a separately managed permanent signing key and release process. No signing secret is committed to the repository.
+Published APKs are signed with one permanent key, stored as the GitHub secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`. The owner creates it once with `python scripts/create_android_key.py`, which also keeps a backup under `Documents/ServerLab Android key`. Keep a copy of that folder outside the PC and never share it. If the secrets are lost, restore the same key with `--upload-backup`; a new key would force every phone to reinstall. Publishing stops when the key is missing.
+
+Builds up to 48 used temporary keys. Moving from one of them to a permanently signed build requires uninstalling the app and pairing again once. Afterwards, remove the old pairing under Android access.
 
 Real Windows UAC/firewall/router behavior and APK installation/QR scanning on a physical phone must be checked on the target setup. Local HTTPS authorization, scope filtering, expiry, replay protection and revocation are verified independently of the DayZ server process. No claim of successful real-device operation follows from an APK/EXE build alone.
 

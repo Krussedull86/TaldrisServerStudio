@@ -1,0 +1,21 @@
+<resources>
+    <color name="background">#0f1317</color>
+    <color name="surface">#171d23</color>
+    <color name="accent">#5fd6b8</color>
+    <style name="ServerLab" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:statusBarColor">@color/background</item>
+        <item name="android:navigationBarColor">@color/surface</item>
+        <item name="android:alertDialogTheme">@style/ServerLabDialog</item>
+    </style>
+    <style name="ServerLabDialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorBackground">@color/surface</item>
+        <item name="android:colorBackgroundFloating">@color/surface</item>
+        <item name="android:buttonBarButtonStyle">@style/ServerLabDialogButton</item>
+    </style>
+    <style name="ServerLabDialogButton" parent="android:Widget.Material.Button.Borderless.Colored">
+        <item name="android:textAllCaps">false</item>
+    </style>
+</resources>
