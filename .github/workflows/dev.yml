@@ -85,15 +85,19 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - uses: actions/cache@v4
-        with:
-          path: android/.signing/debug.keystore
-          key: dzsa-android-dev-signing-v2
-      - name: Prepare stable development signing key
+      - name: Prepare the permanent signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          mkdir -p android/.signing
-          if [ ! -f android/.signing/debug.keystore ]; then
-            keytool -genkeypair -noprompt -keystore android/.signing/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=DZSA Tools Development,O=DZSA Tools,C=NO"
+          if [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ]; then
+            (umask 077 && printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/serverlab-release.p12")
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/serverlab-release.p12" >> "$GITHUB_ENV"
+          elif [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "::warning::No permanent signing key. This test APK cannot update an installed app."
+          else
+            echo "::error::The Android signing key is missing. Run scripts/create_android_key.py, see MOBILE_ACCESS.md."
+            exit 1
           fi
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -103,7 +107,10 @@ jobs:
         working-directory: android
         env:
           BUILD: ${{ github.run_number }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: gradle --no-daemon :app:assembleDebug
+      - name: Show the signing certificate
+        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk'
       - name: Name Android APK
         run: |
           mkdir -p android_release
