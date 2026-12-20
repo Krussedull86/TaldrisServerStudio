@@ -150,7 +150,7 @@ print('Success. Downloaded item 123 to "'+str(mod)+'" (4 bytes)',flush=True)
             w.steam.start(w.p, 'server', chained=True)
         self.pump(lambda: not w.steam.running())
         self.assertFalse((Path(w.p['root']) / 'serverDZ.cfg').exists())
-        self.assertIn('avviste', w.console_status.text())
+        self.assertIn('Steam denied login or access', w.console_status.text())
 
     @unittest.skipIf(os.name == 'nt', 'Uses a Unix mock executable; real SteamCMD needs Windows integration testing')
     def test_secret_not_in_terminal_or_settings(self):
