@@ -20,7 +20,8 @@ from urllib.parse import urlsplit
 from host_security import atomic_private, protect_file
 
 DEFAULTS = dict(enabled=False, port=8788, public_url='', auto_firewall=True)
-SCOPES = {'read', 'control', 'message'}
+# 'monitor' adds logs, mods and crash files for an AI assistant. It is never combined with commands.
+SCOPES = {'read', 'control', 'message', 'monitor'}
 ACTIONS = {'start': 'control', 'stop': 'control', 'restart': 'control', 'cancel_restart': 'control', 'say': 'message'}
 
 
@@ -302,6 +303,8 @@ class Gateway:
                 raise ValueError('Choose one or more valid servers.')
             if not isinstance(scopes, list) or not set(scopes) <= SCOPES or 'read' not in scopes:
                 raise ValueError('Read access is required; supported permissions: read, control, message.')
+            if 'monitor' in scopes and set(scopes) != {'read', 'monitor'}:
+                raise ValueError('An AI assistant can only have read access.')
             if len(self.data['devices']) >= 50:
                 raise ValueError('Remove an old paired device first (maximum 50).')
             code = secrets.token_urlsafe(24)
@@ -382,6 +385,15 @@ class Gateway:
                 result = self.engine.analytics.query(p, 1)
                 # Mobile telemetry is aggregate only; no positions, names or loot.
                 return dict(history=result['history'], hours=1)
+            if method in ('report', 'log'):
+                if 'monitor' not in device['scopes']:
+                    raise PermissionError('This device cannot read logs.')
+                from server_report import read_log, report
+
+                if method == 'report':
+                    return report(p, self.engine.snapshot()['runtime'].get(p['id'], {}))
+                result = read_log(p, body.get('kind'), body.get('lines', 100), body.get('search', ''))
+                return {**result, 'text': self.engine.redact(result['text'])}
             if method == 'action':
                 return self.action(device, p, body)
             raise ValueError('Unknown mobile method.')

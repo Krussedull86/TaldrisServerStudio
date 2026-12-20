@@ -41,6 +41,17 @@ Only chosen server IDs are exposed. Mobile status is an explicit allowlist, not 
 
 Disable the gateway and save to stop listening and remove its owned Windows Firewall rule. If UAC is declined or policy prevents firewall removal, an error is shown and the rule needs manual attention. Agent exit closes the listener but keeps the enabled installation's rule for the next agent start.
 
+## AI assistant (MCP)
+
+An assistant that supports MCP can look after servers on this or another machine. It uses the same gateway, with read access only: status, the last hour, mods, crash files and logs. It can never start, stop or change anything, and this access cannot be combined with commands.
+
+1. Enable the gateway and select the servers under **Pair a phone**.
+2. Select **Save connector file…** and copy `serverlab_mcp.py` to the machine where the assistant runs. It needs Python 3.10 or newer and nothing else.
+3. Select **Create assistant invitation**. On the other machine, run `python serverlab_mcp.py pair` and paste the invitation in the terminal, not in a chat with the assistant.
+4. Add the command it prints as a stdio MCP server in the assistant. `python serverlab_mcp.py check` shows what it can see.
+
+The connector accepts only the certificate in the invitation. The access token is stored in `.serverlab/connection.json` in the user folder: keep that file private. Addresses, Steam IDs and player IDs are masked in logs, but player names and chat are not, and they are sent to the assistant's AI provider. Log text can be written by players, so it is marked as untrusted for the assistant. Outside the home network, use a VPN rather than an open port.
+
 ## Build and distribution
 
 The dev workflow builds both Windows EXE and native Android APK, then publishes them together with SHA-256 checksums. Android uses Java 17, Gradle 8.11.1, AGP 8.9.2 and SDK 35. From a machine with that toolchain: `cd android` then `gradle :app:assembleDebug`.

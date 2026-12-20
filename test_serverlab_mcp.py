@@ -1,0 +1,176 @@
+"""The AI assistant connector, run as its own process against the real gateway on loopback."""
+
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+import serverlab_mcp
+from test_mobile_access import GatewayTests as Phone
+
+SCRIPT = Path(serverlab_mcp.__file__)
+
+
+class ConnectorTests(unittest.TestCase):
+    post, invite = Phone.post, Phone.invite
+
+    def setUp(self):
+        Phone.setUp(self)
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.profiles = self.root / 'profiles'
+        self.profiles.mkdir()
+        self.connection = self.root / 'private' / 'connection.json'
+        for server in self.engine.servers:
+            server.update(root=str(self.root), profiles='profiles', mods=[])
+
+    def invitation(self, scopes=('read', 'monitor'), servers=('one',)):
+        data = self.invite(scopes=scopes, servers=servers)
+        data['url'] = f'https://127.0.0.1:{self.port}'
+        return data
+
+    def pair(self, **access):
+        serverlab_mcp.pair(self.connection, json.dumps(self.invitation(**access)), 'Assistant')
+        return json.loads(self.connection.read_text())['token']
+
+    def talk(self, *messages):
+        """Starts the connector as an assistant does and returns its answers."""
+        done = subprocess.run(
+            [sys.executable, str(SCRIPT), '--connection', str(self.connection)],
+            input=b''.join(m if isinstance(m, bytes) else json.dumps(m).encode() + b'\n' for m in messages),
+            capture_output=True,
+            timeout=60,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return [json.loads(line) for line in done.stdout.splitlines()]
+
+    def use(self, name, **arguments):
+        call = dict(jsonrpc='2.0', id=1, method='tools/call', params=dict(name=name, arguments=arguments))
+        result = self.talk(call)[0]['result']
+        text = result['content'][0]['text']
+        return text if result['isError'] else json.loads(text)
+
+    def write(self, name, text, age=0):
+        path = self.profiles / name
+        path.write_text(text, encoding='utf-8')
+        os.utime(path, (time.time() - age,) * 2)
+
+    def test_handshake_lists_only_read_only_tools(self):
+        hello = dict(protocolVersion='2025-06-18', capabilities={}, clientInfo=dict(name='t', version='1'))
+        answers = self.talk(
+            dict(jsonrpc='2.0', id=0, method='server/discover'),
+            dict(jsonrpc='2.0', id=1, method='initialize', params=hello),
+            dict(jsonrpc='2.0', method='notifications/initialized'),
+            b'not json\n',
+            dict(jsonrpc='2.0', id=2, method='tools/list'),
+            dict(jsonrpc='2.0', id=3, method='tools/call', params=dict(name='restart', arguments={})),
+        )
+        self.assertEqual([a['id'] for a in answers], [0, 1, None, 2, 3])
+        self.assertEqual(answers[0]['error']['code'], -32601)
+        self.assertEqual(answers[1]['result']['protocolVersion'], '2025-06-18')
+        self.assertTrue(all(t['annotations']['readOnlyHint'] for t in answers[3]['result']['tools']))
+        self.assertEqual(answers[4]['error']['code'], -32602)
+
+    def test_sees_only_the_chosen_servers_and_never_commands(self):
+        token = self.pair()
+        self.assertEqual([s['name'] for s in self.use('list_servers')['servers']], ['Chernarus'])
+        self.assertIn('Choose one server', self.use('server_report', server='Livonia'))
+        self.assertEqual(self.use('server_report', server='chernarus')['server'], 'Chernarus')
+        command = dict(method='action', server='one', action='stop', request='a' * 32, expires=time.time() + 60)
+        self.assertEqual(self.post('/v1/request', command, token)[0], 403)
+        self.assertEqual(self.post('/v1/request', dict(method='report', server='two'), token)[0], 403)
+        self.assertEqual(self.engine.sent, [])
+
+    def test_assistant_access_cannot_be_mixed_with_commands(self):
+        for scopes in (('read', 'monitor', 'control'), ('read', 'monitor', 'message')):
+            with self.assertRaises(ValueError):
+                self.invite(scopes=scopes)
+
+    def test_phones_cannot_read_logs_and_phone_invitations_are_refused(self):
+        token = Phone.pair(self)
+        self.assertEqual(self.post('/v1/request', dict(method='log', server='one', kind='rpt'), token)[0], 403)
+        with self.assertRaises(ValueError):
+            self.pair(scopes=('read', 'control'))
+        self.assertFalse(self.connection.exists())
+
+    def test_nothing_is_sent_to_another_certificate(self):
+        invitation = self.invitation()
+        wrong = {**invitation, 'fingerprint': '0' * 64}
+        with self.assertRaisesRegex(ValueError, 'certificate'):
+            serverlab_mcp.pair(self.connection, json.dumps(wrong), 'Assistant')
+        serverlab_mcp.pair(self.connection, json.dumps(invitation), 'Assistant')  # the code was not used up
+
+    def test_revoked_access_gives_a_clear_error(self):
+        self.pair()
+        self.gateway.revoke(self.gateway.data['devices'][0]['id'])
+        self.assertIn('Pair again', self.use('list_servers'))
+
+    def test_logs_are_masked_and_searchable(self):
+        self.pair()
+        guid, steam = 'ab' * 16, '76561198000000000'
+        self.write('old.RPT', 'old', age=600)
+        self.write('new.RPT', f'Ørjan joined 10.1.2.3:2304 {steam} {guid}\n(id={"Q" * 43}=) hit\nboom\n')
+        answer = self.use('read_log', server='one', log='rpt')
+        for secret in ('10.1.2.3', steam, guid, 'Q' * 43):
+            self.assertNotIn(secret, answer['text'])
+        self.assertIn('Ørjan', answer['text'])
+        self.assertNotIn('old', answer['text'])
+        self.assertEqual(self.use('read_log', server='one', log='rpt', search='BOOM')['text'], 'boom')
+        self.assertEqual(self.use('read_log', server='one', log='rpt', search='10.1.2.3')['matching_lines'], 0)
+        self.assertIn('lines', self.use('read_log', server='one', log='rpt', lines=5000))
+        self.assertIn('Choose a log', self.use('read_log', server='one', log='../serverDZ.cfg'))
+
+    def test_large_log_reads_only_the_end(self):
+        self.pair()
+        self.write('big.RPT', 'x' * 79 + '\n' + ('y' * 79 + '\n') * 10000 + 'last\n')
+        answer = self.use('read_log', server='one', log='rpt', lines=2)
+        self.assertTrue(answer['searched_only_the_end'])
+        self.assertTrue(answer['text'].endswith('\nlast'))
+
+    def test_report_shows_crashes_and_waiting_updates(self):
+        self.pair()
+        self.engine.servers[0]['mods'] = [
+            dict(title='A', installed_updated=1, remote_updated=2),
+            dict(title='B', installed_updated=2, remote_updated=2),
+            dict(title='C', remote_updated=2),
+        ]
+        self.write('DayZServer.mdmp', 'x')
+        self.write('crash_1.log', 'x')
+        self.write('script_1.log', 'x')
+        answer = self.use('server_report', server='one')
+        self.assertEqual([m['update_waiting'] for m in answer['mods']], [True, False, False])
+        self.assertEqual({c['name'] for c in answer['crashes']}, {'DayZServer.mdmp', 'crash_1.log'})
+        self.assertEqual([f['name'] for f in answer['logs']], ['script_1.log'])
+
+    def test_server_without_a_folder_still_gives_a_report(self):
+        self.pair()
+        self.engine.servers[0]['root'] = ''
+        self.assertIn('no folder', self.use('server_report', server='one')['note'])
+
+    def test_unexpected_failure_keeps_the_session(self):
+        class Broken:
+            def call(self, name, given):
+                raise RuntimeError('secret detail')
+
+        ask = json.dumps(dict(jsonrpc='2.0', id=1, method='tools/call', params=dict(name='list_servers')))
+        target = io.BytesIO()
+        serverlab_mcp.serve(Broken(), [ask, json.dumps(dict(jsonrpc='2.0', id=2, method='ping'))], target)
+        answers = [json.loads(line) for line in target.getvalue().splitlines()]
+        self.assertEqual([answers[0]['error']['code'], answers[1]['result']], [-32603, {}])
+        self.assertNotIn('secret detail', target.getvalue().decode())
+
+    def test_history_keeps_gaps_and_stays_short(self):
+        points = serverlab_mcp.thin([dict(ts=i, engine=None, fps=9, cpu=i) for i in range(720)])
+        self.assertEqual(len(points), 30)
+        self.assertIsNone(points[0]['fps'])
+        self.assertEqual(points[0]['cpu'], 11.5)
+
+
+if __name__ == '__main__':
+    unittest.main()
