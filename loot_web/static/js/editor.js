@@ -42,7 +42,7 @@ window.initEditorJS = async function() {
 
     tutorialModal.addEventListener('shown.bs.modal', () => {
         const body = tutorialModal.querySelector('.modal-body');
-        body.textContent = 'Open XML selects your types.xml. Double-click numeric cells to edit. Click a row to select it, Ctrl+click to add or remove individual rows, or Shift+click to select a range in the current filtered and sorted list. Select rows and enable columns in Bulk mode to change many items. Save changes stores a project revision on this PC. Undo and Redo move between saved revisions. Export XML writes your edited XML using a Windows file dialog. Export writes a separate XML file. Save to mission uses the Server Studio guarded writer and keeps a backup. Autosave stores a project revision every minute. Saved files lets you reopen projects and export earlier revisions. Tier maps displays the bundled map references.';
+        body.textContent = 'Open XML selects your types.xml. Double-click numeric cells to edit. Click a row to select it, Ctrl+click to add or remove individual rows, or Shift+click to select a range in the current filtered and sorted list. Select rows and enable columns in Bulk mode to change many items. Save changes stores a project revision on this PC. Undo and Redo move between saved revisions. Export XML writes your edited XML using a Windows file dialog. Export writes a separate XML file. Save to mission uses the ServerLab guarded writer and keeps a backup. Autosave stores a project revision every minute. Saved files lets you reopen projects and export earlier revisions. Tier maps displays the bundled map references.';
     });
 
     // Undo button

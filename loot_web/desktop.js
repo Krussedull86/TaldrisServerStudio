@@ -19,7 +19,7 @@
  async function exportCurrent(){try{document.activeElement?.blur();document.getElementById('btn_save').click();const saved=await window.desktopSaveComplete;if(saved?.error)throw Error(saved.error);await show('export');}catch(e){window.showToastError(e.message);}}
  document.addEventListener('click',async e=>{const a=e.target.closest('a');if(!a)return;const u=new URL(a.href);if(!u.pathname.includes('/backend/'))return;e.preventDefault();const payload={id:u.searchParams.get('id'),rev:Number(u.searchParams.get('rev'))};if(u.pathname.endsWith('/download.php')){if(payload.id===active.id&&payload.rev===active.rev)await exportCurrent();else await show('export',payload);}else if(u.pathname.endsWith('/load.php'))await show('load',payload);else if(u.pathname.endsWith('/delete.php'))await show(u.searchParams.has('rmf')?'delete':'deleteRevision',payload);});
  window.startDesktop=async()=>{
- active=await api('state');if(active?.error)throw Error(active.error);document.querySelector('.desktop-brand small').textContent='SERVER STUDIO '+(active.appVersion||'1.2.0');window.jsonDataMod=JSON.stringify(active.rows);window.jsonDataOrg=JSON.stringify(active.originalRows);
+ active=await api('state');if(active?.error)throw Error(active.error);document.querySelector('.desktop-brand small').textContent='ServerLab '+(active.appVersion||'1.2.0');window.jsonDataMod=JSON.stringify(active.rows);window.jsonDataOrg=JSON.stringify(active.originalRows);
  document.getElementById('dz_listVersions').textContent='Saved versions · '+active.title;
  document.getElementById('desktop-channel').hidden=true;document.getElementById('desktop-updates').hidden=true;
  document.getElementById('desktop-open').addEventListener('click',()=>show('open'));
