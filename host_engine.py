@@ -536,9 +536,9 @@ class HostEngine:
         if action == 'dzsa_check':
             if not self.manager.running(p):
                 raise ValueError('Start the server before checking DZSA.')
-            from dzsa_check import endpoint
+            from dzsa_check import query_port
 
-            endpoint(p)
+            query_port(p)
             if not p.get('query_enabled', True):
                 raise ValueError('Enable Steam query monitoring before checking DZSA.')
             self.dzsa.update(p, True, self.manager.launches.get(p['id'], {}), self.health.get(p['id'], {}), manual=True)

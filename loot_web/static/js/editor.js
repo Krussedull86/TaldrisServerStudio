@@ -692,7 +692,9 @@ window.initEditorJS = async function() {
     // Function to start the auto-save feature
     function startAutoSave() {
         autoSaveInterval = setInterval(() => {
-            saveProgress(table.getData(), "Autosave:"); // Call saveProgress with table data
+            const rows = table.getData();
+            if (rows.length === 0) return;  // Nothing imported or opened yet: nothing to save.
+            saveProgress(rows, "Autosave:"); // Call saveProgress with table data
             getFileName();
         }, 60000);  // 1 minutes in milliseconds
         console.info("Autosave: Enabled");
