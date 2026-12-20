@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QTabWidget,
     QMessageBox,
 )
+import theme
 from desktop import label, button, card
 from performance_policy import policy, PRIORITIES
 from telemetry_store import settings
@@ -36,7 +37,7 @@ class Trend(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.fillRect(self.rect(), QColor('#141e2e'))
+        p.fillRect(self.rect(), QColor(theme.FIELD))
         p.setPen(QColor('#91a8bd'))
         p.drawText(16, 24, self.title)
         values = [(r['ts'], r.get(self.key)) for r in self.rows]
@@ -82,7 +83,7 @@ class PerformancePage(QWidget):
         scroll.setWidget(content)
         outer.addWidget(scroll)
         hero, h = card(
-            'PROCESS PERFORMANCE',
+            'Process limits',
             'Per-server Windows scheduling. These controls do not overclock the CPU or reserve dedicated physical cores.',
         )
         layout.addWidget(hero)
@@ -126,7 +127,7 @@ class PerformancePage(QWidget):
             )
         )
         box, c = card(
-            'LOGICAL CPU SELECTION',
+            'CPU selection',
             'Select specific CPUs, or leave all unchecked to allow every CPU available to the agent.',
         )
         grid = QGridLayout()
@@ -294,7 +295,7 @@ class AnalyticsPage(QWidget):
         self.players.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.players.setEditTriggers(QTableWidget.NoEditTriggers)
         dash.addWidget(self.players, 1)
-        tabs.addTab(dashboard, 'Overview & players')
+        tabs.addTab(dashboard, 'Overview && players')
         loot = QWidget()
         ll = QVBoxLayout(loot)
         self.loot_note = label('Optional local ground-loot sampling. This is not a full-map item count.', 'muted')

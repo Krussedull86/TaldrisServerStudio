@@ -85,8 +85,8 @@ class UITests(unittest.TestCase):
 
     def test_pages_and_import(self):
         w = self.window
-        for i in range(10):
-            w.go(i)
+        for key in w.pages:
+            w.go(key)
             self.app.processEvents()
         self.assertEqual(w.stack.count(), 10)
         self.assertEqual(w.login.currentIndex(), 0)

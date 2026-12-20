@@ -12,12 +12,12 @@ class CommunityControls:
     def __init__(self, studio):
         self.studio = studio
         row = QHBoxLayout()
-        row.addWidget(label('COMMUNITY & SUPPORT', 'eyebrow'))
+        row.addWidget(label('Community', 'eyebrow'))
         row.addStretch()
         row.addWidget(button('Community Discord', lambda: studio.guard(self.open)))
         row.addWidget(button('Set Discord invite …', lambda: studio.guard(self.configure)))
-        studio.stack.widget(12).layout().insertLayout(0, row)
-        studio.statusBar().addPermanentWidget(button('Discord', lambda: studio.guard(self.open)))
+        studio.pages['discord'].layout().insertLayout(0, row)
+        studio.statusBar().addPermanentWidget(button('Community Discord', lambda: studio.guard(self.open), 'link'))
         QTimer.singleShot(1200, self.welcome)
 
     def config(self):

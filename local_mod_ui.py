@@ -44,7 +44,7 @@ class LocalModDialog(QDialog):
         self.selected_rows = []
         l = QVBoxLayout(self)
         l.setSpacing(14)
-        title = QLabel('LOCAL MODS / DEVELOPMENT')
+        title = QLabel('Local development mods')
         title.setObjectName('eyebrow')
         l.addWidget(title)
         intro = QLabel(
@@ -73,7 +73,7 @@ class LocalModDialog(QDialog):
         row.addWidget(self.scope)
         l.addLayout(row)
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(['SELECT', 'MOD FOLDER', 'LOCAL PATH', 'CONTENTS'])
+        self.table.setHorizontalHeaderLabels(['Select', 'Mod folder', 'Local path', 'Contents'])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)

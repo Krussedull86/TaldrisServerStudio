@@ -24,10 +24,9 @@ class ReleaseStudio(IntegratedStudio):
         )
         if not self.update_settings.get('repository') and REPOSITORY:
             self.update_settings['repository'] = REPOSITORY
-        self.page_names.append('Program updates')
-        l = self.page()
+        l = self.page('updates')
         f, c = card(
-            'DEV / STABLE',
+            'Update channel',
             f'Installed: {VERSION} • build {BUILD}. Control panel updates are separate from DayZ and mods.',
         )
         self.update_repo = QLineEdit(self.update_settings.get('repository', ''))
@@ -59,11 +58,6 @@ class ReleaseStudio(IntegratedStudio):
         )
         l.addWidget(note)
         l.addStretch()
-        side = self.nav[0].parentWidget().layout()
-        b = button('↻   Program updates', lambda: self.go(10), 'nav')
-        b.setCheckable(True)
-        side.insertWidget(side.count() - 4, b)
-        self.nav.append(b)
         if self.update_settings.get('auto_check') and self.update_settings.get('repository'):
             QTimer.singleShot(2000, self.check_updates)
 

@@ -35,7 +35,7 @@ class MobilePage(QScrollArea):
         self.setWidget(body)
         layout = QVBoxLayout(body)
         box, c = card(
-            'ANDROID ACCESS', 'Direct HTTPS connection to this background agent. No cloud account is required.'
+            'Phone connection', 'Direct HTTPS connection to this background agent. No cloud account is required.'
         )
         self.enabled = QCheckBox('Enable mobile HTTPS gateway')
         c.addWidget(self.enabled)
@@ -68,7 +68,7 @@ class MobilePage(QScrollArea):
         form.addRow('Certificate SHA-256', self.pin)
         layout.addWidget(box)
         box, c = card(
-            'PAIR A PHONE',
+            'Pair a phone',
             'Create a one-use QR invitation valid for five minutes. Select exactly which servers and actions the phone may access.',
         )
         self.server_choices = QVBoxLayout()
@@ -86,7 +86,7 @@ class MobilePage(QScrollArea):
         )
         layout.addWidget(box)
         box, c = card(
-            'PAIRED DEVICES', 'Removing a device blocks future API requests. Already accepted server jobs may finish.'
+            'Paired devices', 'Removing a device blocks future API requests. Already accepted server jobs may finish.'
         )
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(['Device', 'Permissions', 'Servers', 'Expires'])

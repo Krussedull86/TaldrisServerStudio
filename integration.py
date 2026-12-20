@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QTabWidget,
 )
-from desktop import Studio, card, label, button
+from desktop import Studio, card, label, button, button_row
 from steam_services import (
     install_steamcmd,
     search,
@@ -256,21 +256,12 @@ class IntegratedStudio(Studio):
         self.steam.active.connect(self.steam_active)
         self.steam.progress.connect(self.set_progress)
         self.steam.detail.connect(lambda text: self.terminal_detail.setText(text))
-        self.page_names += ['Get started', 'Steam Workshop']
         self.setup_page()
         self.workshop_page()
-        side = self.nav[0].parentWidget().layout()
-        for index, title, icon in [(8, 'Get started', '▶'), (9, 'Steam Workshop', '▦')]:
-            b = button(icon + '   ' + title, lambda checked=False, n=index: self.go(n), 'nav')
-            b.setCheckable(True)
-            side.insertWidget(4 + (index - 8), b)
-            self.nav.append(b)
-        # Native controls remain usable at 1080p with ten destinations.
-        self.setStyleSheet('QPushButton#nav {padding-top:10px;padding-bottom:10px;}')
         self.load_setup()
         self.install_action_buttons()
         self.install_local_controls()
-        self.go(8 if not self.p['root'] else 0)
+        self.go('overview' if self.p['root'] else 'setup')
 
     def run_task(self, fn, done, profile=None, description='Network job'):
         if profile:
@@ -315,12 +306,13 @@ class IntegratedStudio(Studio):
             self.load_setup()
 
     def install_local_controls(self):
-        from PySide6.QtWidgets import QHBoxLayout
-
-        row = QHBoxLayout()
-        row.addWidget(button('▣  Browse local @mods', self.action(self.browse_local_mods), 'primary'))
-        row.addWidget(button('Open selected mod folder', self.action(self.open_local_mod)))
-        self.stack.widget(2).layout().insertLayout(1, row)
+        row = button_row(
+            button('Add local mods…', self.action(self.browse_local_mods), icon='add'),
+            button('Open mod folder', self.action(self.open_local_mod)),
+            button('Change load mode…', self.action(self.edit_selected_mod)),
+            button('Download and install enabled mods', self.action(self.download_mods), icon='setup'),
+        )
+        self.pages['mods'].layout().insertLayout(1, row)
 
     def browse_local_mods(self):
         self.editable()
@@ -354,14 +346,14 @@ class IntegratedStudio(Studio):
         self.statusBar().showMessage('Steam integration ready • Anonymous or account is chosen under Get Started')
 
     def setup_page(self):
-        layout = self.page()
+        layout = self.page('setup')
         tabs = QTabWidget()
         layout.addWidget(tabs, 1)
         install = QWidget()
         form_outer = QVBoxLayout(install)
         form_outer.setContentsMargins(16, 16, 16, 16)
         f, c = card(
-            'FROM EMPTY FOLDER TO DAYZ SERVER',
+            'Install a DayZ server',
             '1. Choose folders & login  →  2. Download SteamCMD  →  3. Install server  →  4. Start',
         )
         form = QFormLayout()
@@ -397,7 +389,7 @@ class IntegratedStudio(Studio):
         )
         mission_row = QHBoxLayout()
         mission_row.addWidget(self.mission, 1)
-        mission_row.addWidget(button('Save mission to CFG', self.action(self.save_mission_choice), 'primary'))
+        mission_row.addWidget(button('Save mission to CFG', self.action(self.save_mission_choice)))
         form.addRow('Mission / map', mission_row)
         self.start_after = QCheckBox('Start the server after a successful install')
         self.start_after.setChecked(True)
@@ -406,7 +398,7 @@ class IntegratedStudio(Studio):
         c.addWidget(self.setup_status)
         buttons = QHBoxLayout()
         buttons.addWidget(button('Save setup', self.action(self.save_setup_and_map)))
-        buttons.addWidget(button('↓ Download SteamCMD', self.action(self.bootstrap)))
+        buttons.addWidget(button('Download SteamCMD', self.action(self.bootstrap)))
         buttons.addWidget(button('Test login', self.action(self.login_test)))
         buttons.addWidget(button('Install & prepare', self.action(self.install_server), 'primary'))
         c.addLayout(buttons)
@@ -469,7 +461,7 @@ class IntegratedStudio(Studio):
         tools = QHBoxLayout()
         tools.addWidget(button('Create config without download', self.action(self.create_config)))
         tools.addWidget(button('DirectX (Microsoft)', lambda: QDesktopServices.openUrl(QUrl(DIRECTX_PAGE))))
-        tools.addWidget(button('Start existing server', self.action(lambda: self.manager.start(self.p)), 'primary'))
+        tools.addWidget(button('Start existing server', self.action(lambda: self.manager.start(self.p))))
         tools.addStretch()
         layout.addLayout(tools)
 
@@ -586,7 +578,7 @@ class IntegratedStudio(Studio):
 
     def login_test(self):
         self.save_setup()
-        self.go(8)
+        self.go('setup')
         self.setup_tabs.setCurrentIndex(1)
         self.steam.start(self.p, 'login')
 
@@ -597,7 +589,7 @@ class IntegratedStudio(Studio):
         self.manager.save()
 
         def launch(target):
-            self.go(8)
+            self.go('setup')
             self.setup_tabs.setCurrentIndex(1)
             self.steam.start(target, 'all', chained=True)
 
@@ -669,7 +661,7 @@ class IntegratedStudio(Studio):
         if self.steam is None:
             return
         p = p or self.p
-        self.go(8)
+        self.go('setup')
         self.setup_tabs.setCurrentIndex(1)
         self.steam.start(p, 'all')
 
@@ -730,12 +722,12 @@ class IntegratedStudio(Studio):
                 self.events.put(
                     'Server process created. The application monitors startup; see the server window and RPT for status.'
                 )
-                self.go(0)
+                self.go('overview')
 
         self.run_task(deploy_and_finish, ready, p, 'Preparation')
 
     def workshop_page(self):
-        l = self.page()
+        l = self.page('workshop')
         row = QHBoxLayout()
         self.ws_query = QLineEdit()
         self.ws_query.setPlaceholderText('Search DayZ Steam Workshop…')
@@ -748,7 +740,7 @@ class IntegratedStudio(Studio):
         row.addWidget(button('Next', lambda: self.ws_search(1)))
         l.addLayout(row)
         row = QHBoxLayout()
-        row.addWidget(button('+ Add via ID / link', self.ws_by_id))
+        row.addWidget(button('Add via ID / link', self.ws_by_id))
         row.addWidget(button('Import Workshop collection', self.ws_collection))
         row.addWidget(button('Check mod updates', self.ws_check))
         row.addWidget(button('Open Workshop website', self.ws_open_search))
@@ -756,7 +748,7 @@ class IntegratedStudio(Studio):
         self.ws_status = label('Search for mods or paste a Workshop link. No API key required.', 'eyebrow')
         l.addWidget(self.ws_status)
         self.ws_table = QTableWidget(0, 4)
-        self.ws_table.setHorizontalHeaderLabels(['MOD', 'WORKSHOP ID', 'SIZE', 'UPDATED'])
+        self.ws_table.setHorizontalHeaderLabels(['Mod', 'Workshop ID', 'Size', 'Updated'])
         self.ws_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.ws_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self.ws_table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -773,20 +765,13 @@ class IntegratedStudio(Studio):
         row = QHBoxLayout()
         row.addWidget(button('Add selected mod to server', self.ws_add_selected, 'primary'))
         row.addWidget(button('Open selected Workshop page', self.ws_open_selected))
-        row.addWidget(button('↓ Download and deploy enabled mods', self.action(self.download_mods)))
+        row.addWidget(button('Download and deploy enabled mods', self.action(self.download_mods)))
         l.addLayout(row)
         l.addWidget(
             label(
                 'Search and metadata come directly from Steam. Downloads use SteamCMD. Check dependencies and load order on the mod page. Collection import follows collection order.',
                 'muted',
             )
-        )
-        # Add one-click download to the existing mod library too.
-        self.stack.widget(2).layout().addWidget(
-            button('Edit selected mod / client, server or both', self.action(self.edit_selected_mod))
-        )
-        self.stack.widget(2).layout().addWidget(
-            button('↓ Download and deploy enabled Workshop mods', self.action(self.download_mods), 'primary')
         )
 
     def ws_search(self, delta=0):
@@ -997,8 +982,8 @@ class IntegratedStudio(Studio):
 
     def refresh_mods(self):
         super().refresh_mods()
-        self.mods.horizontalHeaderItem(1).setText('MOD / FOLDER')
-        self.mods.horizontalHeaderItem(4).setText('STATUS / UPDATE')
+        self.mods.horizontalHeaderItem(1).setText('Mod and folder')
+        self.mods.horizontalHeaderItem(4).setText('Status')
         for i, m in enumerate(self.p['mods']):
             if m.get('title'):
                 self.mods.item(i, 1).setText(m['title'] + '  /  ' + m['folder'])
@@ -1024,7 +1009,7 @@ class IntegratedStudio(Studio):
         self.filter_mods()
 
     def download_mods(self):
-        self.go(8)
+        self.go('setup')
         self.setup_tabs.setCurrentIndex(1)
         self.steam.start(self.p, 'mods')
 

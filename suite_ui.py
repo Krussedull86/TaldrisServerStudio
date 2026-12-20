@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QScrollArea,
 )
-from desktop import label, button, card
+from desktop import label, button, button_row, card
 from operations_ui import OperationsStudio
 from agent_client import RemoteManager, RemoteSteamSession, version_key
 from editors_ui import ConfigCenter
@@ -44,107 +44,59 @@ class SuiteStudio(OperationsStudio):
         self.op_timer.timeout.disconnect()
         self.op_timer.timeout.connect(self.operations_tick)
         self.op_timer.start(3000)
-        self.page_names += ['RCon & players', 'Discord & service']
         self.rcon_page()
         self.host_page()
-        side = self.nav[0].parentWidget().layout()
-        for index, title in [(11, 'RCon & players'), (12, 'Discord / service')]:
-            b = button(title, lambda checked=False, n=index: self.go(n), 'nav')
-            b.setCheckable(True)
-            side.insertWidget(side.count() - 4, b)
-            self.nav.append(b)
-        self.setStyleSheet('QPushButton#nav {padding-top:7px;padding-bottom:7px;}')
         self.load_host_settings()
-        self.stack.widget(10).layout().insertWidget(
-            0, button('Install this application', lambda: self.guard(self.install_application), 'primary')
+        self.pages['updates'].layout().insertLayout(
+            0,
+            button_row(
+                button('Install ServerLab on this PC', self.action(self.install_application)),
+                button('Update or repair background agent', self.action(self.repair_background_agent)),
+            ),
         )
-        for page in (7, 8):
-            self.stack.widget(page).layout().insertWidget(
-                0,
-                button(
-                    'Import existing server from BAT / CMD …', lambda: self.guard(self.import_batch_file), 'primary'
-                ),
+        for key in ('settings', 'setup'):
+            self.pages[key].layout().insertLayout(
+                0, button_row(button('Import from BAT / CMD…', self.action(self.import_batch_file)))
             )
-        self.agent_version_label = label('Panel / agent …', 'muted')
+        self.agent_version_label = label('', 'muted')
+        self.agent_version_label.setWordWrap(False)
         self.statusBar().addPermanentWidget(self.agent_version_label)
-        self.stack.widget(10).layout().insertWidget(
-            1, button('Update / repair background agent', lambda: self.guard(self.repair_background_agent))
-        )
-        self.server_controls.addWidget(
-            button('Delete server …', lambda: self.guard(self.delete_server_profile), 'danger')
-        )
         self.statusBar().showMessage('Connected to background agent • Servers run independently of this window')
         from loot_workspace import LootWorkspace
 
-        self.page_names.append('DZSA Loot Editor')
-        layout = self.page()
         self.loot = LootWorkspace(self)
-        layout.addWidget(self.loot)
-        b = button('DZSA Loot Editor', lambda: self.go(13), 'nav')
-        b.setCheckable(True)
-        side.insertWidget(side.count() - 4, b)
-        self.nav.append(b)
-        transfer = QHBoxLayout()
-        transfer.addWidget(button('Export profile …', lambda: self.guard(self.export_server_profile)))
-        transfer.addWidget(button('Import profile …', lambda: self.guard(self.import_server_profile)))
-        self.stack.widget(7).layout().insertLayout(0, transfer)
-        self.stack.widget(0).layout().addWidget(button('Fix dependencies …', lambda: self.guard(self.fix_dependencies)))
+        self.page('loot').addWidget(self.loot)
+        self.pages['settings'].layout().addLayout(
+            button_row(
+                button('Export profile…', self.action(self.export_server_profile)),
+                button('Import profile…', self.action(self.import_server_profile)),
+                button('Delete server profile…', self.action(self.delete_server_profile), 'danger'),
+            )
+        )
         self.stage_label = label('Stage: Idle', 'eyebrow')
         self.terminal_detail.parentWidget().layout().insertWidget(0, self.stage_label)
-        from PySide6.QtWidgets import QTabBar
-
-        self.server_tabs = QTabBar()
-        self.server_tabs.setExpanding(False)
-        self.server_tabs.setUsesScrollButtons(True)
-        self.server_tabs.setDocumentMode(True)
-        self.server_tabs.setMinimumHeight(38)
-        self.centralWidget().layout().itemAt(1).layout().insertWidget(1, self.server_tabs)
-        self.file_context = label('File editor • backups are created before every saved edit', 'eyebrow')
-        self.stack.widget(4).layout().insertWidget(0, self.file_context)
-        self.server_tabs.currentChanged.connect(
-            lambda index: self.selector.setCurrentIndex(index) if index >= 0 else None
-        )
-        self.sync_server_tabs()
+        self.file_context = label('Every save keeps a backup of the previous file.', 'muted')
+        self.pages['config'].layout().insertWidget(0, self.file_context)
         from analytics_ui import PerformancePage, AnalyticsPage
 
         self.performance_page = PerformancePage(self)
         self.analytics_page = AnalyticsPage(self)
-        for title, widget in [('Performance', self.performance_page), ('Live analytics', self.analytics_page)]:
-            index = self.stack.addWidget(widget)
-            self.page_names.append(title)
-            b = button(title, lambda checked=False, n=index: self.go(n), 'nav')
-            b.setCheckable(True)
-            side.insertWidget(side.count() - 4, b)
-            self.nav.append(b)
+        self.add_page('performance', self.performance_page)
+        self.add_page('analytics', self.analytics_page)
         from community_ui import CommunityControls
 
         self.community = CommunityControls(self)
         from mobile_ui import MobilePage
 
         self.mobile_page = MobilePage(self)
-        index = self.stack.addWidget(self.mobile_page)
-        self.page_names.append('Android access')
-        b = button('Android access', lambda checked=False, n=index: self.go(n), 'nav')
-        b.setCheckable(True)
-        side.insertWidget(side.count() - 4, b)
-        self.nav.append(b)
+        self.add_page('mobile', self.mobile_page)
+        from responsive_layout import align_page
 
-    def sync_server_tabs(self):
-        self.server_tabs.blockSignals(True)
-        profiles = self.manager.state['servers']
-        keys = [self.server_tabs.tabData(i) for i in range(self.server_tabs.count())]
-        if keys != [p['id'] for p in profiles]:
-            while self.server_tabs.count():
-                self.server_tabs.removeTab(0)
-            for p in profiles:
-                index = self.server_tabs.addTab(p['name'])
-                self.server_tabs.setTabData(index, p['id'])
-        for i, p in enumerate(profiles):
-            self.server_tabs.setTabText(i, p['name'])
-            self.server_tabs.setTabToolTip(i, p.get('root', '') or 'Choose a server folder')
-            if p['id'] == self.p['id']:
-                self.server_tabs.setCurrentIndex(i)
-        self.server_tabs.blockSignals(False)
+        for page in self.pages.values():
+            align_page(page)
+
+    def live(self, p):
+        return self.manager.runtime.get(p['id'], {})
 
     def repair_background_agent(self):
         if getattr(self, 'repair_in_progress', False):
@@ -196,7 +148,7 @@ class SuiteStudio(OperationsStudio):
             self.workbench.server_id = None
         self.p = next_profile
         self.load()
-        self.go(0)
+        self.go('overview')
         self.events.put('Server profile deleted. Server files and world data are preserved.')
 
     def import_batch_file(self):
@@ -219,7 +171,7 @@ class SuiteStudio(OperationsStudio):
                 self.workbench.server_id = None
             self.p = dialog.result_profile
             self.load()
-            self.go(7)
+            self.go('settings')
             self.events.put('Existing server profile imported from BAT. No server files were changed.')
 
     def check_import_target(self, identity):
@@ -241,10 +193,6 @@ class SuiteStudio(OperationsStudio):
         super().load()
         if hasattr(self, 'loot'):
             self.loot.update_target()
-        if hasattr(self, 'server_tabs'):
-            self.sync_server_tabs()
-        if hasattr(self, 'file_context'):
-            self.file_context.setText('File editor • ' + self.p['name'] + ' • every save keeps a backup')
         if hasattr(self, 'performance_page'):
             self.performance_page.load()
         if hasattr(self, 'analytics_page'):
@@ -252,21 +200,9 @@ class SuiteStudio(OperationsStudio):
         if hasattr(self, 'rcon_path'):
             self.rcon_path.setText(self.p.get('rcon_config', ''))
 
-    def overview(self):
-        super().overview()
-        hero_layout = self.start_btn.parentWidget().layout()
-        actions = hero_layout.itemAt(hero_layout.count() - 1).layout()
-        actions.insertWidget(2, button('Restart …', lambda: self.guard(lambda: self.countdown('restart'))))
-        actions.insertWidget(3, button('Graceful stop …', lambda: self.guard(lambda: self.countdown('stop'))))
-        from PySide6.QtWidgets import QLabel
-
-        for widget in self.stack.widget(0).findChildren(QLabel):
-            if widget.text() == 'Live data not connected':
-                widget.setText('Last Steam query response')
-
     def backups_page(self):
         super().backups_page()
-        page = self.stack.widget(5)
+        page = self.pages['backups']
         page.layout().addWidget(button('Restore selected backup …', lambda: self.guard(self.restore_backup), 'primary'))
         from PySide6.QtWidgets import QLabel
 
@@ -277,7 +213,7 @@ class SuiteStudio(OperationsStudio):
                 )
 
     def map_page(self):
-        layout = self.page()
+        layout = self.page('map')
         self.workbench = MapWorkbench(self)
         self.map = self.workbench.view
         layout.addWidget(self.workbench)
@@ -286,7 +222,7 @@ class SuiteStudio(OperationsStudio):
         self.workbench.reload_server()
 
     def config_page(self):
-        layout = self.page()
+        layout = self.page('config')
         self.center = ConfigCenter(self)
         self.editor = self.center.raw
         layout.addWidget(self.center)
@@ -481,19 +417,6 @@ class SuiteStudio(OperationsStudio):
                 self.agent_version_label.setText(
                     f'Panel {VERSION} b{BUILD} • Agent {self.manager.raw.get("version", "?")} b{self.manager.raw.get("build", "?")}'
                 )
-            health = self.manager.runtime.get(self.p['id'], {}).get('health', {})
-            if not self.p.get('query_enabled', True) and self.manager.running(self.p):
-                self.server_status.setText('● LOCAL TEST / PROCESS RUNNING')
-            if self.p.get('query_enabled', True) and health.get('responding') and self.manager.running(self.p):
-                self.server_status.setText('● STEAM QUERY RESPONDING')
-                self.metrics[3].setText(str(health.get('players', 0)))
-            for row, p in enumerate(self.manager.state['servers']):
-                if (
-                    p.get('query_enabled', True)
-                    and self.manager.runtime.get(p['id'], {}).get('health', {}).get('responding')
-                    and self.manager.running(p)
-                ):
-                    self.all_servers.item(row, 1).setText('Query svarer')
         except (OSError, ValueError) as error:
             if not self.disconnected:
                 self.events.put('No connection to the background agent: ' + str(error))
@@ -516,9 +439,9 @@ class SuiteStudio(OperationsStudio):
         self.run_task(lambda: self.manager.wait_job(job, timeout=60), ready, description='Server action')
 
     def rcon_page(self):
-        layout = self.page()
+        layout = self.page('rcon')
         f, c = card(
-            'RCON AND PLAYERS',
+            'RCon connection',
             'Choose the active BattlEye configuration. RConPassword is read locally when connecting and is not sent to Discord.',
         )
         row = QHBoxLayout()
@@ -670,7 +593,7 @@ class SuiteStudio(OperationsStudio):
             self.run_action('clone', {'root': root, 'name': self.p['name'] + ' test'})
 
     def host_page(self):
-        outer = self.page()
+        outer = self.page('discord')
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         content = QWidget()
@@ -678,13 +601,13 @@ class SuiteStudio(OperationsStudio):
         scroll.setWidget(content)
         outer.addWidget(scroll)
         f, c = card(
-            'BACKGROUND OPERATIONS',
+            'Background service',
             'The agent keeps running when this window closes. Install the Windows service to keep it running after logout and start it automatically with Windows. DayZ processes are preserved during agent upgrades.',
         )
         c.addWidget(button('Install / update Windows service', self.action(self.install_windows_service), 'primary'))
         layout.addWidget(f)
         f, c = card(
-            'DISCORD',
+            'Discord bot',
             'Dedicated Discord bot with slash commands, control panels and operations alerts. The token is stored securely on this machine.',
         )
         form = QFormLayout()
@@ -864,7 +787,7 @@ class SuiteStudio(OperationsStudio):
         self.manager.refresh()
         self.p = next(p for p in self.manager.state['servers'] if p['id'] == result['id'])
         self.load()
-        self.go(7)
+        self.go('settings')
 
     def fix_dependencies(self):
         from dependencies import check_dependencies

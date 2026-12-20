@@ -50,7 +50,7 @@ def main():
         return 0
     from PySide6.QtCore import QLockFile, Qt, QLocale
     from PySide6.QtWidgets import QApplication, QMessageBox
-    from desktop import STYLE
+    from theme import apply_theme
     from suite_ui import SuiteStudio
     from panel_handoff import wait_panel, active_exe, mark_active
 
@@ -76,8 +76,7 @@ def main():
 
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
     app = QApplication(sys.argv)
-    app.setStyle('Fusion')
-    app.setStyleSheet(STYLE)
+    apply_theme(app)
     from PySide6.QtGui import QIcon
 
     app.setWindowIcon(QIcon(str(Path(__file__).resolve().parent / 'assets/dzsa_tools.ico')))

@@ -7,7 +7,7 @@ import time
 import psutil
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QCheckBox, QLineEdit, QComboBox, QScrollArea, QWidget, QVBoxLayout, QFormLayout, QSpinBox
-from desktop import card, label, button
+from desktop import card, label, button, button_row
 from integration import Task
 from update_ui import ReleaseStudio
 from server_schedule import next_restart, restart_times
@@ -39,13 +39,13 @@ class OperationsStudio(ReleaseStudio):
         self.load_operations()
 
     def automation_page(self):
-        layout = self.page()
+        layout = self.page('automation')
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         content = QWidget()
         inner = QVBoxLayout(content)
         f, c = card(
-            'MODS AND SERVER UPDATES',
+            'Mod and server updates',
             'Workshop is checked while the server runs. Updates are installed after a scheduled shutdown or when the server is already stopped. Local development mods are never downloaded from Workshop.',
         )
         self.auto = QCheckBox('Enable automatic Steam updates (Workshop mods)')
@@ -64,7 +64,7 @@ class OperationsStudio(ReleaseStudio):
         c.addLayout(form)
         inner.addWidget(f)
         f, c = card(
-            'DZSA LAUNCHER',
+            'DZSA Launcher check',
             'Automatically check this server after start, scheduled restart and crash recovery. Uses steamQueryPort from serverDZ.cfg. Forward that UDP port in your router; Windows Firewall rules alone do not configure the router.',
         )
         self.dzsa_auto = QCheckBox('Check automatically after every start / restart')
@@ -74,9 +74,13 @@ class OperationsStudio(ReleaseStudio):
         form = QFormLayout()
         form.addRow('Public server IP', self.dzsa_ip)
         c.addLayout(form)
-        c.addWidget(button('Save DZSA settings', self.action(self.save_dzsa)))
-        c.addWidget(button('Check now', self.action(lambda: self.run_action('dzsa_check'))))
-        c.addWidget(button('Open official servercheck', self.action(self.open_dzsa)))
+        c.addLayout(
+            button_row(
+                button('Save DZSA settings', self.action(self.save_dzsa)),
+                button('Check now', self.action(lambda: self.run_action('dzsa_check'))),
+                button('Open official servercheck', self.action(self.open_dzsa)),
+            )
+        )
         self.dzsa_status = label('No check recorded.', 'muted')
         c.addWidget(self.dzsa_status)
         inner.addWidget(f)
@@ -85,7 +89,7 @@ class OperationsStudio(ReleaseStudio):
         self.runtime_tools = RuntimeTools(self)
         inner.addWidget(self.runtime_tools)
         f, c = card(
-            'RESTART SCHEDULE',
+            'Restart schedule',
             'DayZ uses messages.xml for player warnings, saving and shutdown. Schedule changes apply from the next server start. Times follow the Windows local time zone.',
         )
         self.op_schedule = QCheckBox('Enable scheduled restart')

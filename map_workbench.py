@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QInputDialog,
 )
+import theme
 from desktop import label, button
 from config_documents import Document, parse_xml, xml_text, catalog
 
@@ -270,7 +271,7 @@ class MapWorkbench(QWidget):
         if not pix.isNull():
             scene.addPixmap(pix.scaled(1000, 1000, Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
         else:
-            scene.setBackgroundBrush(QColor('#12212b'))
+            scene.setBackgroundBrush(QColor(theme.FIELD))
             text = scene.addText('Choose map image for ' + self.studio.p['name'])
             text.setDefaultTextColor(QColor('#e2f4ff'))
             text.setPos(20, 20)

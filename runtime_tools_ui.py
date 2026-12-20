@@ -352,7 +352,7 @@ class RuntimeTools(QWidget):
             return
         self.studio.save_operations()
         target = next(i for i, p in enumerate(self.studio.manager.state['servers']) if p['id'] == identity)
-        self.studio.selector.setCurrentIndex(target)
+        self.studio.server_tabs.setCurrentIndex(target)
 
     def context_menu(self, position):
         row = self.table.rowAt(position.y())
