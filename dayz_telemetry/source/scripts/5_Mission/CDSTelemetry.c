@@ -336,7 +336,10 @@ modded class MissionServer
         string objectName = "no object";
         if (answer.object)
             objectName = answer.object.GetType();
-        return "Ground: " + ground + ". Roadway: " + roadway + " (" + objectName + "). Counts as road: " + (CDSRoadAt(at[0], at[2]) != "").ToString() + ".";
+        bool isRoad = CDSRoadAt(at[0], at[2]) != "";
+        string text = "Ground: " + ground + ". Roadway: " + roadway;
+        text += " (" + objectName + "). Counts as road: " + isRoad.ToString() + ".";
+        return text;
     }
 
     // A walkable route between the checkpoints from the game's navmesh, preferring roads.
@@ -601,7 +604,13 @@ modded class MissionServer
         middle = middle * (1.0 / m_CDSWalkers.Count());
         CDSWalker one = m_CDSWalkers[0];
         vector goal = one.CDSPoints[Math.Min(one.CDSNext, one.CDSPoints.Count() - 1)];
-        return m_CDSWalkers.Count().ToString() + " walking (" + alive.ToString() + " alive), middle at " + Math.Round(middle[0]).ToString() + ", " + Math.Round(middle[2]).ToString() + "; " + onRoad.ToString() + " on a road, " + chasing.ToString() + " chasing; heading for " + Math.Round(goal[0]).ToString() + ", " + Math.Round(goal[2]).ToString() + ", " + Math.Round(vector.Distance(middle, goal)).ToString() + " m away.";
+        string text = m_CDSWalkers.Count().ToString() + " walking (" + alive.ToString() + " alive)";
+        text += ", middle at " + Math.Round(middle[0]).ToString() + ", " + Math.Round(middle[2]).ToString();
+        text += "; " + onRoad.ToString() + " on a road, " + chasing.ToString() + " chasing";
+        text += "; heading for " + Math.Round(goal[0]).ToString() + ", " + Math.Round(goal[2]).ToString();
+        float away = vector.Distance(middle, goal);
+        text += ", " + Math.Round(away).ToString() + " m away.";
+        return text;
     }
 
     // "PlayerName": remembers the spot the player looks at as the next checkpoint (at most 10).
@@ -619,7 +628,9 @@ modded class MissionServer
         string road = "on a road";
         if (CDSRoadAt(hit[0], hit[2]) == "")
             road = "not on a road";
-        return "Checkpoint " + m_CDSMarks.Count().ToString() + " at " + Math.Round(hit[0]).ToString() + ", " + Math.Round(hit[2]).ToString() + " (" + road + ").";
+        string text = "Checkpoint " + m_CDSMarks.Count().ToString();
+        text += " at " + Math.Round(hit[0]).ToString() + ", " + Math.Round(hit[2]).ToString() + " (" + road + ").";
+        return text;
     }
 
     // "count [road|straight]": infected appear at the first checkpoint and walk the checkpoints in order,
