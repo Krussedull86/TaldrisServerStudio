@@ -303,9 +303,13 @@ modded class MissionServer
         query.position = Vector(x, GetGame().SurfaceY(x, z) + 2, z);
         query.rsd = RoadSurfaceDetection.UNDER;
         SurfaceDetectionResult answer = new SurfaceDetectionResult;
-        if (!GetGame().GetSurface(query, answer) || !answer.surface || answer.object)
-            return "";
-        string name = answer.surface.GetName();
+        // Roads come back as a nameless object; only a building floor is not a road.
+        string name;
+        if (GetGame().GetSurface(query, answer) && answer.surface && !House.Cast(answer.object))
+            name = answer.surface.GetName();
+        string ground;
+        GetGame().SurfaceGetType(x, z, ground);
+        name = name + " " + ground;
         name.ToLower();
         TStringArray roads = {"asphalt", "gravel", "road", "concrete", "cobble", "tarmac"};
         foreach (string road : roads)
