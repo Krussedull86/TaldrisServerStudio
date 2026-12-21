@@ -154,6 +154,16 @@ WHO = {'type': 'string', 'maxLength': 64, 'description': 'Name (or a unique part
 SHARE = {'type': 'number', 'minimum': 0, 'maximum': 1}
 
 
+GAME_COMMANDS = tuple(
+    (
+        'camp build spawn_look give kit heal godmode ammo teleport roof nudge look surface time overcast fog '
+        'rain spawn horde horde_route horde_ahead horde_look horde_forward horde_target horde_speed mark '
+        'mark_clear horde_marks horde_clear horde_status hardcore zombies ai_spawn ai_patrol ai_clear '
+        'ai_status ai_rule convoy'
+    ).split()
+)
+
+
 def admin(name, title, description, properties, required):
     return tool(
         name,
@@ -232,8 +242,36 @@ ADMIN = [
         {'player': WHO, 'reason': {'type': 'string', 'maxLength': 80}, 'minutes': {'type': 'integer', 'minimum': 0}},
         ['player'],
     ),
+    admin(
+        'game_command',
+        'Game master command',
+        'Runs one event or game-master command of the ServerLab server mod. argument is one line; Player is a name '
+        'online now, and "where the player looks" is their aim point. Commands and arguments: '
+        'camp "bandit|military|crash|survivor|fort guards Player" builds a camp where the player looks; '
+        'build "Class Player" places one building there; spawn_look "count spread Class Player"; '
+        'give "Class Player" (into the inventory); kit "m4|ak|sniper Player" (gun with parts, ammo, vest); '
+        'heal "Player"; godmode "on|off Player"; ammo "on|off Player" (unlimited ammo); '
+        'teleport "x z Player"; roof "Player" (onto the roof they look at); nudge "metres Player"; '
+        'time "hour"; overcast, fog, rain "0 to 1"; '
+        'horde "count Player"; horde_look "count Player"; horde_forward "count metres Player" (along the road); '
+        'horde_target "Player" (send the horde where they look); horde_speed "walk|jog|sprint"; '
+        'mark "Player" and horde_marks "count road|marks Player" (route through marks); mark_clear; '
+        'horde_clear (removes hordes, camps and buildings this mod made); horde_status; '
+        'hardcore "on|off"; zombies "setting value" (empty argument lists the settings); '
+        'ai_spawn "count bandit|soldier|east|guard|mercenary|civilian|passive Player" (Expansion AI where they look); '
+        'ai_patrol "count faction Player" (patrol through the marks); ai_clear; ai_status; '
+        'ai_rule "armed|all|show|warn seconds" (armed: guards only fire at players holding a gun, after a warning); '
+        'convoy "Route name" (empty = random; a Moving AI Convoy drives its recorded route, players stop it by '
+        'shooting the vehicle).',
+        {
+            'name': {'type': 'string', 'enum': list(GAME_COMMANDS)},
+            'argument': {'type': 'string', 'maxLength': 200, 'default': ''},
+        },
+        ['name'],
+    ),
 ]
 ADMIN_COMMANDS = dict(
+    game_command='game',
     set_time='time',
     set_weather='weather',
     spawn_item='spawn',

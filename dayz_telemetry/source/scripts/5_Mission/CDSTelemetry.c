@@ -97,6 +97,23 @@ class CDSWalker
     bool CDSRoad;
 }
 
+#ifdef EXPANSIONMODAI
+// A group of spawned AI that stays peaceful until a player near it holds a gun.
+class CDSGuardGroup
+{
+    eAIGroup CDSGroup;
+    string CDSHostile;
+    bool CDSAngry;
+    bool CDSAlert;
+    PlayerBase CDSLast;
+    float CDSArmedFor;
+    int CDSShown;
+    vector CDSCentre;
+    float CDSRadius;
+    ref TStringArray CDSInside = new TStringArray;
+}
+#endif
+
 modded class MissionServer
 {
     protected ref CDSModConfig m_CDSConfig;
@@ -121,9 +138,23 @@ modded class MissionServer
     protected float m_CDSCommandWait;
     protected float m_CDSSteerWait;
     protected float m_CDSHordeLogWait;
+    protected float m_CDSHordeSpeed = 1;
     protected ref array<ref CDSWalker> m_CDSWalkers = new array<ref CDSWalker>;
     protected ref array<Object> m_CDSHorde = new array<Object>;
     protected ref array<vector> m_CDSMarks = new array<vector>;
+    // Survivor AI that ServerLab spawned through DayZ-Expansion-AI (only when it is installed).
+    protected ref array<Object> m_CDSPeople = new array<Object>;
+    // On: spawned AI keep their faction's gear but act as guards (only shoot players who raise a weapon or attack).
+    protected bool m_CDSArmedOnly = true;
+    protected float m_CDSGuardWait;
+    // Seconds a player may hold a gun near guards before they open fire.
+    protected float m_CDSGuardWarn = 60;
+#ifdef EXPANSIONMODAI
+    protected ref array<ref CDSGuardGroup> m_CDSGuardGroups = new array<ref CDSGuardGroup>;
+#endif
+    // Player names with godmode; checked every 10 s, so it survives a new character after death or a reconnect.
+    protected ref TStringArray m_CDSGods = new TStringArray;
+    protected ref TStringArray m_CDSAmmo = new TStringArray;
 
     override void OnInit()
     {
@@ -164,6 +195,23 @@ modded class MissionServer
         ServerLabApi.RegisterCommand("mark");
         ServerLabApi.RegisterCommand("mark_clear");
         ServerLabApi.RegisterCommand("horde_marks");
+        ServerLabApi.RegisterCommand("horde_speed");
+        ServerLabApi.RegisterCommand("spawn_look");
+        ServerLabApi.RegisterCommand("build");
+        ServerLabApi.RegisterCommand("camp");
+        ServerLabApi.RegisterCommand("give");
+        ServerLabApi.RegisterCommand("kit");
+        ServerLabApi.RegisterCommand("hardcore");
+        ServerLabApi.RegisterCommand("zombies");
+        ServerLabApi.RegisterCommand("ai_spawn");
+        ServerLabApi.RegisterCommand("ai_patrol");
+        ServerLabApi.RegisterCommand("ai_clear");
+        ServerLabApi.RegisterCommand("ai_status");
+        ServerLabApi.RegisterCommand("ai_rule");
+        ServerLabApi.RegisterCommand("nudge");
+        ServerLabApi.RegisterCommand("godmode");
+        ServerLabApi.RegisterCommand("convoy");
+        ServerLabApi.RegisterCommand("ammo");
         // A command left from before the start must not run now.
         DeleteFile("$profile:CDSTelemetry/command.json");
         Print("[CDS Telemetry] ServerLab API " + ServerLabApi.VERSION.ToString() + " loaded. Events: " + active.ToString() + ", commands: " + m_CDSConfig.AllowCommands.ToString());
@@ -303,13 +351,11 @@ modded class MissionServer
         query.position = Vector(x, GetGame().SurfaceY(x, z) + 2, z);
         query.rsd = RoadSurfaceDetection.UNDER;
         SurfaceDetectionResult answer = new SurfaceDetectionResult;
-        // Roads come back as a nameless object; only a building floor is not a road.
-        string name;
-        if (GetGame().GetSurface(query, answer) && answer.surface && !House.Cast(answer.object))
-            name = answer.surface.GetName();
-        string ground;
-        GetGame().SurfaceGetType(x, z, ground);
-        name = name + " " + ground;
+        // Roads come back as a nameless object. The ground texture alone is not enough:
+        // the verge beside a road is often gravel too.
+        if (!GetGame().GetSurface(query, answer) || !answer.surface || !answer.object || House.Cast(answer.object))
+            return "";
+        string name = answer.surface.GetName();
         name.ToLower();
         TStringArray roads = {"asphalt", "gravel", "road", "concrete", "cobble", "tarmac"};
         foreach (string road : roads)
@@ -454,14 +500,24 @@ modded class MissionServer
                 // Follow the road: of the spots 10 m ahead that are on a road, the one closest to the goal's direction.
                 float goal = way.VectorToAngles()[0];
                 float bestTurn = 1000;
+                bool bestMiddle = false;
                 vector best = way;
                 for (float turn = -75; turn <= 75; turn += 15)
                 {
                     float angle = (goal + turn) * Math.DEG2RAD;
                     vector probe = here + Vector(Math.Sin(angle) * 10, 0, Math.Cos(angle) * 10);
-                    if (CDSRoadAt(probe[0], probe[2]) != "" && Math.AbsFloat(turn) < bestTurn)
+                    if (CDSRoadAt(probe[0], probe[2]) == "")
+                        continue;
+                    // The middle of the road: also road 2.5 m to each side of the spot.
+                    vector side = Vector(Math.Cos(angle) * 2.5, 0, -Math.Sin(angle) * 2.5);
+                    vector left = probe + side;
+                    vector right = probe - side;
+                    bool middle = CDSRoadAt(left[0], left[2]) != "" && CDSRoadAt(right[0], right[2]) != "";
+                    float size = Math.AbsFloat(turn);
+                    if ((middle && !bestMiddle) || (middle == bestMiddle && size < bestTurn))
                     {
-                        bestTurn = Math.AbsFloat(turn);
+                        bestMiddle = middle;
+                        bestTurn = size;
                         best = probe - here;
                     }
                 }
@@ -474,7 +530,7 @@ modded class MissionServer
                     walker.CDSStuck = 0;
                     continue;
                 }
-                input.OverrideMovementSpeed(true, 1);
+                input.OverrideMovementSpeed(true, m_CDSHordeSpeed);
                 input.OverrideHeading(true, way.VectorToAngles()[0] * Math.DEG2RAD);
                 continue;
             }
@@ -484,7 +540,7 @@ modded class MissionServer
                 walker.CDSStuck = 0;
                 continue;
             }
-            input.OverrideMovementSpeed(true, 1);
+            input.OverrideMovementSpeed(true, m_CDSHordeSpeed);
             input.OverrideHeading(true, way.VectorToAngles()[0] * Math.DEG2RAD);
         }
     }
@@ -657,7 +713,884 @@ modded class MissionServer
         return answer;
     }
 
-    // Removes every infected that ServerLab spawned on a route.
+    // "walk", "jog" or "sprint": how fast every route horde moves, now and from now on.
+    protected string CDSHordeSpeed(string argument)
+    {
+        argument.TrimInPlace();
+        argument.ToLower();
+        if (argument == "walk")
+            m_CDSHordeSpeed = 1;
+        else if (argument == "jog")
+            m_CDSHordeSpeed = 2;
+        else if (argument == "sprint")
+            m_CDSHordeSpeed = 3;
+        else
+            return "Give walk, jog or sprint.";
+        return "Route hordes now " + argument + ".";
+    }
+
+    // "count spread ClassName PlayerName": that many where the player looks, spread over a circle of
+    // that many metres. Removed again by horde_clear.
+    protected string CDSSpawnLook(string argument)
+    {
+        string first, rest, second, more, type, wanted;
+        if (!CDSSplit(argument, first, rest) || !CDSSplit(rest, second, more) || !CDSSplit(more, type, wanted))
+            return "Give a count, a spread in metres, a class name and a player name.";
+        if (!GetGame().ConfigIsExisting("CfgVehicles " + type))
+            return "No item called " + type + ".";
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        vector hit, normal;
+        if (!CDSLookPoint(player, hit, normal))
+            return "Nothing in sight within 500 m. Look a little down at the ground.";
+        int count = Math.Clamp(first.ToInt(), 1, 50);
+        float spread = Math.Clamp(second.ToFloat(), 0, 50);
+        int made = 0;
+        for (int i = 0; i < count; i++)
+        {
+            float angle = Math.RandomFloat(0, Math.PI2);
+            float distance = Math.RandomFloat(0, spread);
+            Object thing = CDSPlace(type, hit + Vector(Math.Cos(angle) * distance, 0, Math.Sin(angle) * distance));
+            if (!thing)
+                continue;
+            m_CDSHorde.Insert(thing);
+            made++;
+        }
+        float away = vector.Distance(player.GetPosition(), hit);
+        string text = made.ToString() + " " + type + " placed " + Math.Round(away).ToString() + " m away";
+        text += ", within " + Math.Round(spread).ToString() + " m.";
+        return text;
+    }
+
+    // Puts one item in the player's inventory, or at their feet when there is no room.
+    protected bool CDSGiveTo(PlayerBase player, string type)
+    {
+        if (player.GetInventory().CreateInInventory(type))
+            return true;
+        vector feet = player.GetPosition();
+        return GetGame().CreateObjectEx(type, feet, ECE_PLACE_ON_SURFACE) != null;
+    }
+
+    // "ClassName PlayerName": one item straight into the player's inventory.
+    protected string CDSGive(string argument)
+    {
+        string type, wanted;
+        if (!CDSSplit(argument, type, wanted))
+            return "Give a class name and a player name.";
+        if (!GetGame().ConfigIsExisting("CfgVehicles " + type) && !GetGame().ConfigIsExisting("CfgWeapons " + type) && !GetGame().ConfigIsExisting("CfgMagazines " + type))
+            return "No item called " + type + ".";
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        if (!CDSGiveTo(player, type))
+            return "The game could not create " + type + ".";
+        return type + " given to " + player.GetIdentity().GetName() + ".";
+    }
+
+    // "m4|ak|sniper PlayerName": a weapon in the hands with magazines, ammo and a vest.
+    protected string CDSKit(string argument)
+    {
+        string style, wanted;
+        if (!CDSSplit(argument, style, wanted))
+            return "Give a kit (m4, ak, sniper) and a player name.";
+        style.ToLower();
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        string gun;
+        TStringArray items;
+        TStringArray parts;
+        if (style == "m4")
+        {
+            gun = "M4A1";
+            parts = {"M4_CQBBttstck", "M4_RISHndgrd", "ACOGOptic", "M4_Suppressor", "UniversalLight", "M9A1_Bayonet"};
+            items = {"Mag_STANAG_30Rnd", "Mag_STANAG_30Rnd", "Mag_STANAG_30Rnd", "AmmoBox_556x45_20Rnd", "PlateCarrierVest"};
+        }
+        else if (style == "ak")
+        {
+            gun = "AKM";
+            parts = {"AK_PlasticBttstck", "AK_RailHndgrd", "KobraOptic", "AK_Suppressor", "UniversalLight", "AK_Bayonet"};
+            items = {"Mag_AKM_30Rnd", "Mag_AKM_30Rnd", "Mag_AKM_30Rnd", "AmmoBox_762x39_20Rnd", "PlateCarrierVest"};
+        }
+        else if (style == "sniper")
+        {
+            gun = "Mosin9130";
+            parts = {"PUScopeOptic", "Mosin_Bayonet"};
+            items = {"Ammo_762x54", "Ammo_762x54", "GhillieSuit_Woodland"};
+        }
+        else
+            return "Unknown kit. Use m4, ak or sniper.";
+        int given = 0;
+        // The vest first, so the magazines have room.
+        for (int i = items.Count() - 1; i >= 0; i--)
+        {
+            if (CDSGiveTo(player, items[i]))
+                given++;
+        }
+        EntityAI weapon = player.GetHumanInventory().GetEntityInHands();
+        if (!weapon)
+            weapon = player.GetHumanInventory().CreateInHands(gun);
+        else
+            weapon = player.GetInventory().CreateInInventory(gun);
+        if (!weapon)
+        {
+            CDSGiveTo(player, gun);
+            return gun + " (no room in the hands) and " + given.ToString() + " items given.";
+        }
+        // A complete weapon: every part on, and a battery in the light.
+        int fitted = 0;
+        foreach (string part : parts)
+        {
+            EntityAI piece = weapon.GetInventory().CreateAttachment(part);
+            if (!piece)
+                continue;
+            fitted++;
+            if (part == "UniversalLight")
+                piece.GetInventory().CreateAttachment("Battery9V");
+        }
+        string text = gun + " with " + fitted.ToString() + " of " + parts.Count().ToString() + " parts";
+        text += ", and " + given.ToString() + " items given.";
+        return text;
+    }
+
+    // "on" or "off": only head shots kill infected, leg hits make them crawl.
+    // New infected follow the switch; those already within 1 km of a player are switched now.
+    protected string CDSHardcoreSwitch(string argument)
+    {
+        argument.TrimInPlace();
+        argument.ToLower();
+        if (argument != "on" && argument != "off")
+            return "Give on or off.";
+        CDSHardcore.SetHardcore(argument == "on");
+        return "Hardcore " + argument + " (" + CDSApplyRules().ToString() + " infected near players switched).";
+    }
+
+    // Applies the infected rules to every living infected within 1 km of a player.
+    protected int CDSApplyRules()
+    {
+        array<Man> players = new array<Man>;
+        GetGame().GetPlayers(players);
+        int changed = 0;
+        foreach (Man man : players)
+        {
+            array<Object> near = new array<Object>;
+            GetGame().GetObjectsAtPosition(man.GetPosition(), 1000, near, null);
+            foreach (Object thing : near)
+            {
+                ZombieBase zombie = ZombieBase.Cast(thing);
+                if (!zombie || !zombie.IsAlive())
+                    continue;
+                CDSHardcore.Apply(zombie);
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    // "setting value" for every infected on the server, or "show":
+    // melee head|any, guns head|any, crawl on|off, speed free|walk|jog|sprint, climb on|off,
+    // strength 0-3, toughness 0.2-10, chase seconds (0 = no limit), reset.
+    protected string CDSZombieRules(string argument)
+    {
+        string setting, value;
+        argument.TrimInPlace();
+        if (!CDSSplit(argument, setting, value))
+            setting = argument;
+        setting.ToLower();
+        value.TrimInPlace();
+        value.ToLower();
+        if (setting == "show" || setting == "")
+            return "Infected: " + CDSHardcore.Describe() + ".";
+        if (setting == "melee" && (value == "head" || value == "any"))
+            CDSHardcore.KillMelee = value;
+        else if ((setting == "guns" || setting == "gun") && (value == "head" || value == "any"))
+            CDSHardcore.KillGun = value;
+        else if (setting == "crawl" && (value == "on" || value == "off"))
+            CDSHardcore.LegCrawl = value == "on";
+        else if (setting == "climb" && (value == "on" || value == "off"))
+            CDSHardcore.Climb = value == "on";
+        else if (setting == "speed" && (value == "free" || value == "walk" || value == "jog" || value == "sprint"))
+        {
+            TStringArray speeds = {"free", "walk", "jog", "sprint"};
+            CDSHardcore.SpeedCap = speeds.Find(value);
+        }
+        else if (setting == "strength")
+            CDSHardcore.Strength = Math.Clamp(value.ToFloat(), 0, 3);
+        else if (setting == "toughness")
+            CDSHardcore.Toughness = Math.Clamp(value.ToFloat(), 0.2, 10);
+        else if (setting == "chase")
+            CDSHardcore.ChaseTime = Math.Clamp(value.ToFloat(), 0, 600);
+        else if (setting == "reset")
+        {
+            CDSHardcore.SetHardcore(false);
+            CDSHardcore.LegCrawl = true;
+            CDSHardcore.SpeedCap = 0;
+            CDSHardcore.Climb = true;
+            CDSHardcore.Strength = 1;
+            CDSHardcore.Toughness = 1;
+            CDSHardcore.ChaseTime = 0;
+        }
+        else
+            return "Unknown. Use melee, guns, crawl, speed, climb, strength, toughness, chase, reset or show.";
+        int changed = CDSApplyRules();
+        return "Infected now: " + CDSHardcore.Describe() + " (" + changed.ToString() + " near players).";
+    }
+
+    // Faction names people use, turned into Expansion AI faction names.
+    protected string CDSFactionName(string wanted)
+    {
+        wanted.ToLower();
+        if (wanted == "bandit" || wanted == "bandits" || wanted == "raiders")
+            return "Raiders";
+        if (wanted == "soldier" || wanted == "soldiers" || wanted == "military" || wanted == "west")
+            return "West";
+        if (wanted == "east" || wanted == "russian")
+            return "East";
+        if (wanted == "guard" || wanted == "guards")
+            return "Guards";
+        if (wanted == "mercenary" || wanted == "mercenaries")
+            return "Mercenaries";
+        if (wanted == "civilian" || wanted == "civilians" || wanted == "survivor")
+            return "Civilian";
+        if (wanted == "passive")
+            return "Passive";
+        return "";
+    }
+
+#ifdef EXPANSIONMODAI
+    // Spawns a group of Expansion AI around a spot. how: "halt" stays, "loop", "alternate" or "once" walks the route.
+    protected int CDSPeopleAt(vector centre, int count, string factionName, float near, float far, string how, array<vector> route = null)
+    {
+        eAIFaction faction = eAIFaction.Create(factionName);
+        if (!faction)
+            return 0;
+        string loadout = faction.GetDefaultLoadout();
+        bool watched = m_CDSArmedOnly;
+        if (watched)
+            faction = eAIFaction.Create("Guards");
+        eAIGroup group;
+        int made = 0;
+        for (int i = 0; i < count; i++)
+        {
+            float angle = Math.RandomFloat(0, Math.PI2);
+            float distance = Math.RandomFloat(near, far);
+            vector spot = centre + Vector(Math.Cos(angle) * distance, 0, Math.Sin(angle) * distance);
+            spot[1] = GetGame().SurfaceY(spot[0], spot[2]);
+            eAIBase person = eAIBase.Cast(GetGame().CreateObject(eAISurvivor.GetQuasiRandom(), spot));
+            if (!person)
+                continue;
+            ExpansionHumanLoadout.Apply(person, loadout, true);
+            if (!group)
+            {
+                group = person.GetGroup();
+                group.SetFaction(faction);
+            }
+            else
+                person.SetGroup(group);
+            m_CDSPeople.Insert(person);
+            made++;
+        }
+        if (!group)
+            return 0;
+        if (watched)
+        {
+            CDSGuardGroup guard = new CDSGuardGroup;
+            guard.CDSGroup = group;
+            guard.CDSHostile = factionName;
+            guard.CDSCentre = centre;
+            guard.CDSRadius = Math.Max(far + 6, 20);
+            m_CDSGuardGroups.Insert(guard);
+        }
+        group.ClearWaypoints();
+        if (route)
+        {
+            foreach (vector point : route)
+                group.AddWaypoint(point);
+        }
+        if (how == "loop")
+            group.SetWaypointBehaviour(eAIWaypointBehavior.LOOP);
+        else if (how == "alternate")
+            group.SetWaypointBehaviour(eAIWaypointBehavior.ALTERNATE);
+        else if (how == "once")
+            group.SetWaypointBehaviour(eAIWaypointBehavior.ONCE);
+        else
+            group.SetWaypointBehaviour(eAIWaypointBehavior.HALT);
+        return made;
+    }
+#endif
+
+    // "count faction PlayerName": armed survivors where the player looks (needs DayZ-Expansion-AI).
+    protected string CDSAISpawn(string argument)
+    {
+#ifdef EXPANSIONMODAI
+        string first, rest, kind, wanted;
+        if (!CDSSplit(argument, first, rest) || !CDSSplit(rest, kind, wanted))
+            return "Give a count, a faction (bandit, soldier, east, guard, mercenary, civilian, passive) and a player name.";
+        string factionName = CDSFactionName(kind);
+        if (factionName == "")
+            return "Unknown faction " + kind + ". Use bandit, soldier, east, guard, mercenary, civilian or passive.";
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        vector hit, normal;
+        if (!CDSLookPoint(player, hit, normal))
+            return "Nothing in sight within 500 m. Look a little down at the ground.";
+        int count = Math.Clamp(first.ToInt(), 1, 10);
+        int made = CDSPeopleAt(hit, count, factionName, 0, 5, "halt");
+        float away = vector.Distance(player.GetPosition(), hit);
+        return made.ToString() + " " + factionName + " AI placed " + Math.Round(away).ToString() + " m away.";
+#else
+        return "DayZ-Expansion-AI is not installed on this server.";
+#endif
+    }
+
+    // "count faction loop|alternate|once": a group that walks the checkpoints set with mark.
+    protected string CDSAIPatrol(string argument)
+    {
+#ifdef EXPANSIONMODAI
+        string first, rest, kind, how;
+        if (!CDSSplit(argument, first, rest))
+            return "Give a count, a faction and loop, alternate or once.";
+        if (!CDSSplit(rest, kind, how))
+        {
+            kind = rest;
+            how = "loop";
+        }
+        how.TrimInPlace();
+        how.ToLower();
+        if (how != "loop" && how != "alternate" && how != "once")
+            return "Give loop, alternate or once.";
+        string factionName = CDSFactionName(kind);
+        if (factionName == "")
+            return "Unknown faction " + kind + ". Use bandit, soldier, east, guard, mercenary, civilian or passive.";
+        if (m_CDSMarks.Count() < 2)
+            return "Set at least 2 checkpoints with mark first.";
+        array<vector> route = new array<vector>;
+        route.Copy(m_CDSMarks);
+        int count = Math.Clamp(first.ToInt(), 1, 10);
+        int made = CDSPeopleAt(route[0], count, factionName, 0, 4, how, route);
+        m_CDSMarks.Clear();
+        string text = made.ToString() + " " + factionName + " AI patrol " + route.Count().ToString();
+        text += " checkpoints (" + how + ").";
+        return text;
+#else
+        return "DayZ-Expansion-AI is not installed on this server.";
+#endif
+    }
+
+    // "armed": spawned AI only shoot players who raise a weapon or attack. "all": their faction decides.
+    protected string CDSAIRule(string argument)
+    {
+        argument.TrimInPlace();
+        argument.ToLower();
+        string first, rest;
+        if (CDSSplit(argument, first, rest) && first == "warn")
+        {
+            m_CDSGuardWarn = Math.Clamp(rest.ToFloat(), 0, 120);
+            return "Guards fire after " + Math.Round(m_CDSGuardWarn).ToString() + " s with a gun in hand.";
+        }
+        if (argument == "armed")
+            m_CDSArmedOnly = true;
+        else if (argument == "all")
+            m_CDSArmedOnly = false;
+        else if (argument != "" && argument != "show")
+            return "Give armed or all.";
+        if (m_CDSArmedOnly)
+            return "New AI aim at players within 150 m who hold a gun, and fire after " + Math.Round(m_CDSGuardWarn).ToString() + " s.";
+        return "New AI follow their faction and may shoot anyone.";
+    }
+
+    // "metres PlayerName": moves the player that far the way they face (negative = backwards).
+    protected string CDSNudge(string argument)
+    {
+        string first, wanted;
+        if (!CDSSplit(argument, first, wanted))
+            return "Give metres and a player name.";
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        if (player.GetParent())
+            return player.GetIdentity().GetName() + " is in a vehicle; ask them to get out first.";
+        float metres = Math.Clamp(first.ToFloat(), -200, 200);
+        vector facing = player.GetDirection();
+        facing[1] = 0;
+        facing.Normalize();
+        vector spot = player.GetPosition() + facing * metres;
+        spot[1] = GetGame().SurfaceY(spot[0], spot[2]);
+        player.SetPosition(spot);
+        return player.GetIdentity().GetName() + " moved " + Math.Round(metres).ToString() + " m.";
+    }
+
+    // "on|off PlayerName": the player takes no damage at all.
+    protected string CDSGodmode(string argument)
+    {
+        string state, wanted;
+        if (!CDSSplit(argument, state, wanted))
+            return "Give on or off and a player name.";
+        state.ToLower();
+        if (state != "on" && state != "off")
+            return "Give on or off.";
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        string name = player.GetIdentity().GetName();
+        int at = m_CDSGods.Find(name);
+        if (state == "on" && at < 0)
+            m_CDSGods.Insert(name);
+        if (state == "off" && at >= 0)
+            m_CDSGods.Remove(at);
+        player.SetAllowDamage(state == "off");
+        return "Godmode " + state + " for " + name + ".";
+    }
+
+    // "on|off PlayerName": the magazine in the player's gun is topped up four times a second.
+    protected string CDSUnlimitedAmmo(string argument)
+    {
+        string state, wanted;
+        if (!CDSSplit(argument, state, wanted))
+            return "Give on or off and a player name.";
+        state.ToLower();
+        if (state != "on" && state != "off")
+            return "Give on or off.";
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        string name = player.GetIdentity().GetName();
+        int at = m_CDSAmmo.Find(name);
+        if (state == "on" && at < 0)
+            m_CDSAmmo.Insert(name);
+        if (state == "off" && at >= 0)
+            m_CDSAmmo.Remove(at);
+        return "Unlimited ammo " + state + " for " + name + ".";
+    }
+
+    protected void CDSKeepAmmo()
+    {
+        if (m_CDSAmmo.Count() == 0)
+            return;
+        array<Man> players = new array<Man>;
+        GetGame().GetPlayers(players);
+        foreach (Man man : players)
+        {
+            if (!man.GetIdentity() || m_CDSAmmo.Find(man.GetIdentity().GetName()) < 0)
+                continue;
+            Weapon_Base gun = Weapon_Base.Cast(man.GetHumanInventory().GetEntityInHands());
+            if (!gun)
+                continue;
+            for (int muzzle = 0; muzzle < gun.GetMuzzleCount(); muzzle++)
+            {
+                Magazine mag = gun.GetMagazine(muzzle);
+                if (mag && mag.GetAmmoCount() < mag.GetAmmoMax())
+                    mag.ServerSetAmmoCount(mag.GetAmmoMax());
+            }
+        }
+    }
+
+    protected void CDSKeepGods()
+    {
+        if (m_CDSGods.Count() == 0)
+            return;
+        array<Man> players = new array<Man>;
+        GetGame().GetPlayers(players);
+        foreach (Man man : players)
+        {
+            if (man.GetIdentity() && m_CDSGods.Find(man.GetIdentity().GetName()) >= 0 && man.GetAllowDamage())
+                man.SetAllowDamage(false);
+        }
+    }
+
+    // Four times a second: a player within 150 m holding a gun puts the group on alert (weapons up,
+    // aiming at them). Still holding it after the warning time, the group opens fire; holstering calms it.
+    protected void CDSWatchGuards(float step)
+    {
+#ifdef EXPANSIONMODAI
+        if (m_CDSGuardGroups.Count() == 0)
+            return;
+        array<Man> players = new array<Man>;
+        GetGame().GetPlayers(players);
+        for (int i = m_CDSGuardGroups.Count() - 1; i >= 0; i--)
+        {
+            CDSGuardGroup guard = m_CDSGuardGroups[i];
+            if (!guard.CDSGroup || guard.CDSGroup.Count() == 0)
+            {
+                m_CDSGuardGroups.Remove(i);
+                continue;
+            }
+            Object first = guard.CDSGroup.GetMember(0);
+            if (!first)
+                continue;
+            CDSAnnounceEntry(guard, players);
+            PlayerBase target = null;
+            float nearest = 150;
+            foreach (Man man : players)
+            {
+                PlayerBase player = PlayerBase.Cast(man);
+                if (!player || !player.IsAlive() || !player.GetIdentity())
+                    continue;
+                float distance = vector.Distance(player.GetPosition(), first.GetPosition());
+                if (distance > nearest || !Weapon_Base.Cast(player.GetHumanInventory().GetEntityInHands()))
+                    continue;
+                nearest = distance;
+                target = player;
+                guard.CDSLast = player;
+            }
+            if (!target)
+            {
+                guard.CDSArmedFor = 0;
+                if (guard.CDSAlert || guard.CDSAngry)
+                    CDSCalmGuards(guard);
+                continue;
+            }
+            if (!guard.CDSAlert)
+            {
+                guard.CDSAlert = true;
+                guard.CDSShown = -1;
+                CDSShout(target, "Drop your weapon!|Weapon down, now!|Lower it! Lower it!|Hands off that gun!");
+            }
+            guard.CDSArmedFor += step;
+            // A countdown on screen, once a second, as long as the gun stays in the hands.
+            int left = Math.Ceil(m_CDSGuardWarn - guard.CDSArmedFor);
+            // Every 10 s at first, then every second for the last 10.
+            bool due = guard.CDSShown < 0 || left <= 10 || left % 10 == 0;
+            if (left > 0 && left != guard.CDSShown && due)
+            {
+                guard.CDSShown = left;
+                string warning = "Senk våpenet: " + left.ToString() + " s";
+                NotificationSystem.SendNotificationToPlayerIdentityExtended(target.GetIdentity(), 1.2, "Vaktene sikter på deg", warning);
+                if (left == 30)
+                    CDSShout(target, "I said drop it!|Don't make us do this.|We are not asking twice.");
+                else if (left == 10)
+                    CDSShout(target, "Last warning!|Ten seconds!|Final warning, put it away!");
+            }
+            if (guard.CDSArmedFor >= m_CDSGuardWarn && !guard.CDSAngry)
+            {
+                guard.CDSAngry = true;
+                guard.CDSGroup.SetFaction(eAIFaction.Create(guard.CDSHostile));
+                NotificationSystem.SendNotificationToPlayerIdentityExtended(target.GetIdentity(), 5, "Vaktene", "De åpner ild.");
+                CDSShout(target, "Open fire!|Light him up!|Contact! Take him down!");
+            }
+            if (guard.CDSAngry)
+                continue;
+            vector aim = target.GetPosition() + Vector(0, 1.5, 0);
+            for (int m = 0; m < guard.CDSGroup.Count(); m++)
+            {
+                eAIBase person = eAIBase.Cast(guard.CDSGroup.GetMember(m));
+                if (!person || !person.IsAlive())
+                    continue;
+                person.RaiseWeapon(true);
+                person.LookAtPosition(aim);
+                person.AimAtPosition(aim);
+            }
+        }
+#endif
+    }
+
+#ifdef EXPANSIONMODAI
+    // A message when a player walks into the guarded camp, and again only after they have left it.
+    protected void CDSAnnounceEntry(CDSGuardGroup guard, array<Man> players)
+    {
+        if (guard.CDSRadius <= 0)
+            return;
+        foreach (Man man : players)
+        {
+            if (!man.GetIdentity() || !man.IsAlive())
+                continue;
+            string id = man.GetIdentity().GetId();
+            bool inside = vector.Distance(man.GetPosition(), guard.CDSCentre) <= guard.CDSRadius;
+            int at = guard.CDSInside.Find(id);
+            if (inside && at < 0)
+            {
+                guard.CDSInside.Insert(id);
+                CDSShout(PlayerBase.Cast(man), "Halt! This is a guarded camp.|Easy now. Keep your weapon down in here.|Stay calm, stranger. Guns stay holstered.");
+                string text = "Bevoktet område. Hold våpenet nede, ellers åpner vaktene ild etter ";
+                text += Math.Round(m_CDSGuardWarn).ToString() + " s.";
+                NotificationSystem.SendNotificationToPlayerIdentityExtended(man.GetIdentity(), 6, "Du går inn i en leir", text);
+            }
+            else if (!inside && at >= 0)
+                guard.CDSInside.Remove(at);
+        }
+    }
+
+    // A guard's line on the player's screen; lines are | separated and one is picked at random.
+    protected void CDSShout(PlayerBase player, string lines)
+    {
+        if (!player || !player.GetIdentity())
+            return;
+        TStringArray pick = new TStringArray;
+        lines.Split("|", pick);
+        string line = pick.GetRandomElement();
+        NotificationSystem.SendNotificationToPlayerIdentityExtended(player.GetIdentity(), 3, "Guard", "\"" + line + "\"");
+    }
+
+    protected void CDSCalmGuards(CDSGuardGroup guard)
+    {
+        if (guard.CDSAlert && guard.CDSLast)
+            CDSShout(guard.CDSLast, "Good. Keep it that way.|Smart choice.|That's better.");
+        if (guard.CDSAngry)
+            guard.CDSGroup.SetFaction(eAIFaction.Create("Guards"));
+        guard.CDSAngry = false;
+        guard.CDSAlert = false;
+        for (int m = 0; m < guard.CDSGroup.Count(); m++)
+        {
+            eAIBase person = eAIBase.Cast(guard.CDSGroup.GetMember(m));
+            if (person && person.IsAlive())
+                person.RaiseWeapon(false);
+        }
+    }
+#endif
+
+    protected string CDSAIClear()
+    {
+        int removed = 0;
+        foreach (Object person : m_CDSPeople)
+        {
+            if (!person)
+                continue;
+            GetGame().ObjectDelete(person);
+            removed++;
+        }
+        m_CDSPeople.Clear();
+        return removed.ToString() + " AI removed.";
+    }
+
+    protected string CDSAIStatus()
+    {
+#ifdef EXPANSIONMODAI
+        int alive = 0;
+        foreach (Object person : m_CDSPeople)
+        {
+            EntityAI living = EntityAI.Cast(person);
+            if (living && living.IsAlive())
+                alive++;
+        }
+        return alive.ToString() + " of " + m_CDSPeople.Count().ToString() + " spawned AI alive.";
+#else
+        return "DayZ-Expansion-AI is not installed on this server.";
+#endif
+    }
+
+    // One camp piece: x to the right and z forward of the centre (metres), turned with the camp.
+    protected Object CDSPiece(string type, vector centre, float yaw, float x, float z, float turn)
+    {
+        float a = yaw * Math.DEG2RAD;
+        vector spot = centre + Vector(x * Math.Cos(a) + z * Math.Sin(a), 0, z * Math.Cos(a) - x * Math.Sin(a));
+        spot[1] = GetGame().SurfaceY(spot[0], spot[2]);
+        int flags = ECE_PLACE_ON_SURFACE;
+        bool solid = type.IndexOf("Land_") == 0 || type.IndexOf("StaticObj_") == 0 || type.IndexOf("Wreck_") == 0;
+        if (solid)
+            flags = ECE_SETUP | ECE_UPDATEPATHGRAPH | ECE_CREATEPHYSICS | ECE_NOLIFETIME;
+        else if (GetGame().IsKindOf(type, "DZ_LightAI"))
+            flags = ECE_PLACE_ON_SURFACE | ECE_INITAI | ECE_EQUIP_ATTACHMENTS;
+        Object thing = GetGame().CreateObjectEx(type, spot, flags);
+        if (!thing)
+            return null;
+        thing.SetOrientation(Vector(yaw + turn, 0, 0));
+        if (solid)
+            CDSSitOnGround(thing, Vector(yaw + turn, 0, 0));
+        TentBase tent = TentBase.Cast(thing);
+        if (tent)
+            tent.Pitch(true);
+        m_CDSHorde.Insert(thing);
+        return thing;
+    }
+
+    // Let the engine put the building on the ground by its own land-contact points, the way the
+    // map's buildings stand (foundations stay buried); then turn it upright to the camp's heading.
+    protected void CDSSitOnGround(Object thing, vector heading)
+    {
+        thing.PlaceOnSurface();
+        thing.SetOrientation(heading);
+    }
+
+    // Sends a Moving AI Convoy on one of its routes (empty = a random enabled route) while the
+    // server runs. The optional CDSConvoyBridge mod makes the call, so this mod never needs the
+    // convoy mod itself.
+    protected string CDSConvoy(string route)
+    {
+        route.TrimInPlace();
+        typename bridgeType = String("CDSConvoyBridge").ToType();
+        if (!bridgeType)
+            return "The convoy bridge is not loaded. Add @CDSConvoyBridge and Moving AI Convoy to the server.";
+        Class bridge = bridgeType.Spawn();
+        bool started;
+        GetGame().GameScript.CallFunction(bridge, "CDSGo", started, route);
+        string name = route;
+        if (name == "")
+            name = "a random route";
+        if (started)
+            return "Convoy started on " + name + ".";
+        return "No convoy started on " + name + ". The route name may be wrong, it may already run, or all convoy slots are busy.";
+    }
+
+    protected void CDSFill(Object holder, TStringArray items)
+    {
+        EntityAI chest = EntityAI.Cast(holder);
+        if (!chest)
+            return;
+        foreach (string item : items)
+            chest.GetInventory().CreateInInventory(item);
+    }
+
+    protected int CDSGuards(vector centre, int count, TStringArray kinds, float near = 12, float far = 22, string faction = "")
+    {
+#ifdef EXPANSIONMODAI
+        // With Expansion AI installed, a camp gets armed survivors of that faction as guards.
+        if (faction != "")
+            return CDSPeopleAt(centre, count, faction, near, far, "halt");
+#endif
+        int made = 0;
+        for (int i = 0; i < count; i++)
+        {
+            float angle = Math.RandomFloat(0, Math.PI2);
+            float distance = Math.RandomFloat(near, far);
+            vector spot = centre + Vector(Math.Cos(angle) * distance, 0, Math.Sin(angle) * distance);
+            Object guard = CDSPlace(kinds.GetRandomElement(), spot);
+            if (!guard)
+                continue;
+            m_CDSHorde.Insert(guard);
+            made++;
+        }
+        return made;
+    }
+
+    // A large military camp, 40 x 40 m, walled in with a gate towards the player.
+    protected string CDSFort(vector hit, float yaw, int guards, TStringArray soldiers, TStringArray armyLoot, TStringArray medicine)
+    {
+        int made = 0;
+        int walls = 0;
+        // Walls every 4 m; the front side (towards the player) keeps an 8 m gate in the middle.
+        for (float along = -18; along <= 18; along += 4)
+        {
+            bool gate = along > -4 && along < 4;
+            if (!gate && CDSPiece("StaticObj_Wall_MilCnc_4", hit, yaw, along, -20, 0)) walls++;
+            if (CDSPiece("StaticObj_Wall_MilCnc_4", hit, yaw, along, 20, 0)) walls++;
+            if (CDSPiece("StaticObj_Wall_MilCnc_4", hit, yaw, -20, along, 90)) walls++;
+            if (CDSPiece("StaticObj_Wall_MilCnc_4", hit, yaw, 20, along, 90)) walls++;
+        }
+        if (CDSPiece("Land_Mil_Tent_Big1_1", hit, yaw, -9, 10, 0)) made++;
+        if (CDSPiece("Land_Mil_Tent_Big3", hit, yaw, 9, 10, 0)) made++;
+        if (CDSPiece("Land_Mil_GuardTower", hit, yaw, -15, 15, 0)) made++;
+        if (CDSPiece("Land_Mil_GuardTower", hit, yaw, 15, -15, 180)) made++;
+        if (CDSPiece("Land_Mil_GuardBox_Green", hit, yaw, 7, -17, 0)) made++;
+        if (CDSPiece("Land_Mil_Fortified_Nest_Small", hit, yaw, -7, -15, 180)) made++;
+        if (CDSPiece("StaticObj_Wall_MilCncBarrier", hit, yaw, 0, -26, 0)) made++;
+        if (CDSPiece("Fireplace", hit, yaw, 0, 2, 0)) made++;
+        if (CDSPiece("Barrel_Green", hit, yaw, 3, 2, 0)) made++;
+        if (CDSPiece("Barrel_Green", hit, yaw, -3, 2, 0)) made++;
+        Object arms = CDSPiece("WoodenCrate", hit, yaw, -2, 6, 0);
+        CDSFill(arms, armyLoot);
+        Object medic = CDSPiece("SeaChest", hit, yaw, 2, 6, 0);
+        CDSFill(medic, medicine);
+        if (arms) made++;
+        if (medic) made++;
+        int posted = CDSGuards(hit, guards, soldiers, 4, 16, "West");
+        string text = walls.ToString() + " wall pieces, " + made.ToString() + " of 12 buildings and items";
+        text += ", " + posted.ToString() + " guards (fort).";
+        return text;
+    }
+
+    // "ClassName PlayerName": one building or item where the player looks, its front towards the player.
+    protected string CDSBuildOne(string argument)
+    {
+        string type, wanted;
+        if (!CDSSplit(argument, type, wanted))
+            return "Give a class name and a player name.";
+        if (!GetGame().ConfigIsExisting("CfgVehicles " + type))
+            return "No building or item called " + type + ".";
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        vector hit, normal;
+        if (!CDSLookPoint(player, hit, normal))
+            return "Nothing in sight within 500 m. Look a little down at the ground.";
+        vector back = player.GetPosition() - hit;
+        if (!CDSPiece(type, hit, back.VectorToAngles()[0], 0, 0, 0))
+            return "The game could not create " + type + ".";
+        float away = vector.Distance(player.GetPosition(), hit);
+        return type + " built " + Math.Round(away).ToString() + " m away.";
+    }
+
+    // "style guards PlayerName": a whole camp where the player looks (bandit, military, crash or survivor).
+    protected string CDSCamp(string argument)
+    {
+        string style, rest, first, wanted;
+        if (!CDSSplit(argument, style, rest) || !CDSSplit(rest, first, wanted))
+            return "Give a style (bandit, military, crash, survivor), a number of guards and a player name.";
+        style.ToLower();
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        vector hit, normal;
+        if (!CDSLookPoint(player, hit, normal))
+            return "Nothing in sight within 500 m. Look a little down at the ground.";
+        int guards = Math.Clamp(first.ToInt(), 0, 30);
+        vector back = player.GetPosition() - hit;
+        float yaw = back.VectorToAngles()[0];
+        TStringArray civilians = {"ZmbM_CitizenASkinny_Brown", "ZmbM_HermitSkinny_Beige", "ZmbF_CitizenANormal_Blue", "ZmbM_FarmerFat_Green"};
+        TStringArray soldiers = {"ZmbM_SoldierNormal", "ZmbM_PatrolNormal_Autumn", "ZmbM_PatrolNormal_Flat"};
+        TStringArray wolves = {"Animal_CanisLupus_Grey", "Animal_CanisLupus_White"};
+        TStringArray banditLoot = {"AKM", "Mag_AKM_30Rnd", "Mag_AKM_30Rnd", "AmmoBox_762x39_20Rnd", "BandageDressing", "BakedBeansCan", "Matchbox"};
+        TStringArray armyLoot = {"M4A1", "Mag_STANAG_30Rnd", "Mag_STANAG_30Rnd", "AmmoBox_556x45_20Rnd", "PlateCarrierVest", "BallisticHelmet_Green"};
+        TStringArray medicine = {"BandageDressing", "Morphine", "Epinephrine", "TetracyclineAntibiotics", "Canteen", "BakedBeansCan"};
+        TStringArray survivorLoot = {"Mosin9130", "Ammo_762x54", "BandageDressing", "Canteen", "BakedBeansCan", "Matchbox", "HuntingKnife"};
+        int made = 0;
+        if (style == "bandit")
+        {
+            if (CDSPiece("MediumTent", hit, yaw, -5, 3, 90)) made++;
+            if (CDSPiece("MediumTent", hit, yaw, 5, 3, -90)) made++;
+            if (CDSPiece("Fireplace", hit, yaw, 0, 0, 0)) made++;
+            if (CDSPiece("Barrel_Red", hit, yaw, 3, -3, 0)) made++;
+            if (CDSPiece("Barrel_Blue", hit, yaw, -3, -3, 0)) made++;
+            if (CDSPiece("Land_Mil_Fortified_Nest_Small", hit, yaw, 0, -9, 180)) made++;
+            Object loot = CDSPiece("WoodenCrate", hit, yaw, 0, 5, 0);
+            CDSFill(loot, banditLoot);
+            if (loot) made++;
+            return made.ToString() + " camp pieces, " + CDSGuards(hit, guards, civilians, 12, 22, "Raiders").ToString() + " guards (bandit).";
+        }
+        if (style == "military")
+        {
+            if (CDSPiece("Land_Mil_Tent_Big", hit, yaw, 0, 8, 0)) made++;
+            if (CDSPiece("Land_Mil_Fortified_Nest_Small", hit, yaw, -9, -6, 200)) made++;
+            if (CDSPiece("Land_Mil_Fortified_Nest_Small", hit, yaw, 9, -6, 160)) made++;
+            if (CDSPiece("Land_Mil_Tower_Small", hit, yaw, -12, 10, 0)) made++;
+            if (CDSPiece("Barrel_Green", hit, yaw, 5, 2, 0)) made++;
+            Object arms = CDSPiece("WoodenCrate", hit, yaw, 3, 0, 0);
+            CDSFill(arms, armyLoot);
+            Object medic = CDSPiece("SeaChest", hit, yaw, -3, 0, 0);
+            CDSFill(medic, medicine);
+            if (arms) made++;
+            if (medic) made++;
+            return made.ToString() + " camp pieces, " + CDSGuards(hit, guards, soldiers, 12, 22, "West").ToString() + " guards (military).";
+        }
+        if (style == "crash")
+        {
+            if (CDSPiece("Wreck_Mi8_Crashed", hit, yaw, 0, 0, Math.RandomFloat(0, 360))) made++;
+            Object first_crate = CDSPiece("WoodenCrate", hit, yaw, 8, 5, 0);
+            CDSFill(first_crate, armyLoot);
+            Object second_crate = CDSPiece("WoodenCrate", hit, yaw, -8, -5, 0);
+            CDSFill(second_crate, medicine);
+            if (first_crate) made++;
+            if (second_crate) made++;
+            return made.ToString() + " camp pieces, " + CDSGuards(hit, guards, soldiers, 12, 22, "Mercenaries").ToString() + " guards (crash).";
+        }
+        if (style == "survivor")
+        {
+            if (CDSPiece("LargeTent", hit, yaw, 0, 5, 0)) made++;
+            if (CDSPiece("Fireplace", hit, yaw, 0, 0, 0)) made++;
+            if (CDSPiece("Barrel_Blue", hit, yaw, 3, 0, 0)) made++;
+            if (CDSPiece("Land_Misc_Toilet_Dry", hit, yaw, 9, 7, 0)) made++;
+            Object stash = CDSPiece("SeaChest", hit, yaw, -3, 0, 0);
+            CDSFill(stash, survivorLoot);
+            if (stash) made++;
+            return made.ToString() + " camp pieces, " + CDSGuards(hit, guards, wolves).ToString() + " guards (survivor).";
+        }
+        if (style == "fort")
+            return CDSFort(hit, yaw, guards, soldiers, armyLoot, medicine);
+        return "Unknown style. Use bandit, military, fort, crash or survivor.";
+    }
+
+    // Removes everything ServerLab spawned on a route or with spawn_look.
     protected string CDSHordeClear()
     {
         int removed = 0;
@@ -671,7 +1604,7 @@ modded class MissionServer
         }
         m_CDSHorde.Clear();
         m_CDSWalkers.Clear();
-        return removed.ToString() + " infected removed.";
+        return removed.ToString() + " spawned removed.";
     }
 
     // "PlayerName": every infected still walking a route gets a new route to where the player looks.
@@ -691,7 +1624,11 @@ modded class MissionServer
             array<vector> points = new array<vector>;
             points.Insert(walker.CDSZombie.GetPosition());
             points.Insert(hit);
-            walker.CDSPoints = CDSPath(points);
+            // A road horde keeps following the road to the new goal; others get a navmesh route.
+            if (walker.CDSRoad)
+                walker.CDSPoints = points;
+            else
+                walker.CDSPoints = CDSPath(points);
             walker.CDSNext = 1;
             walker.CDSStuck = 0;
             moved++;
@@ -900,6 +1837,40 @@ modded class MissionServer
             }
             else if (command.CDSCommandName == "horde_marks")
                 result.CDSText = CDSHordeMarks(command.CDSArgument);
+            else if (command.CDSCommandName == "horde_speed")
+                result.CDSText = CDSHordeSpeed(command.CDSArgument);
+            else if (command.CDSCommandName == "spawn_look")
+                result.CDSText = CDSSpawnLook(command.CDSArgument);
+            else if (command.CDSCommandName == "build")
+                result.CDSText = CDSBuildOne(command.CDSArgument);
+            else if (command.CDSCommandName == "camp")
+                result.CDSText = CDSCamp(command.CDSArgument);
+            else if (command.CDSCommandName == "give")
+                result.CDSText = CDSGive(command.CDSArgument);
+            else if (command.CDSCommandName == "kit")
+                result.CDSText = CDSKit(command.CDSArgument);
+            else if (command.CDSCommandName == "hardcore")
+                result.CDSText = CDSHardcoreSwitch(command.CDSArgument);
+            else if (command.CDSCommandName == "zombies")
+                result.CDSText = CDSZombieRules(command.CDSArgument);
+            else if (command.CDSCommandName == "ai_spawn")
+                result.CDSText = CDSAISpawn(command.CDSArgument);
+            else if (command.CDSCommandName == "ai_patrol")
+                result.CDSText = CDSAIPatrol(command.CDSArgument);
+            else if (command.CDSCommandName == "ai_clear")
+                result.CDSText = CDSAIClear();
+            else if (command.CDSCommandName == "ai_status")
+                result.CDSText = CDSAIStatus();
+            else if (command.CDSCommandName == "ai_rule")
+                result.CDSText = CDSAIRule(command.CDSArgument);
+            else if (command.CDSCommandName == "nudge")
+                result.CDSText = CDSNudge(command.CDSArgument);
+            else if (command.CDSCommandName == "godmode")
+                result.CDSText = CDSGodmode(command.CDSArgument);
+            else if (command.CDSCommandName == "ammo")
+                result.CDSText = CDSUnlimitedAmmo(command.CDSArgument);
+            else if (command.CDSCommandName == "convoy")
+                result.CDSText = CDSConvoy(command.CDSArgument);
             else
                 ServerLabApi.OnCommand().Invoke(command.CDSCommandName, command.CDSArgument);
         }
@@ -924,6 +1895,13 @@ modded class MissionServer
                 CDSReadCommand();
             }
         }
+        m_CDSGuardWait += timeslice;
+        if (m_CDSGuardWait >= 0.25)
+        {
+            CDSWatchGuards(m_CDSGuardWait);
+            CDSKeepAmmo();
+            m_CDSGuardWait = 0;
+        }
         m_CDSSteerWait += timeslice;
         if (m_CDSSteerWait >= 0.5)
         {
@@ -935,6 +1913,7 @@ modded class MissionServer
         if (m_CDSHordeLogWait >= 10)
         {
             m_CDSHordeLogWait = 0;
+            CDSKeepGods();
             if (m_CDSWalkers.Count() > 0)
                 Print("[CDS Telemetry] Horde: " + CDSHordeStatus());
         }
