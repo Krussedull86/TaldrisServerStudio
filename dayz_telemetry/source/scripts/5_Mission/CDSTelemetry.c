@@ -167,6 +167,10 @@ modded class MissionServer
         ServerLabApi.RegisterCommand("horde_marks");
         ServerLabApi.RegisterCommand("horde_speed");
         ServerLabApi.RegisterCommand("spawn_look");
+        ServerLabApi.RegisterCommand("build");
+        ServerLabApi.RegisterCommand("camp");
+        ServerLabApi.RegisterCommand("give");
+        ServerLabApi.RegisterCommand("kit");
         // A command left from before the start must not run now.
         DeleteFile("$profile:CDSTelemetry/command.json");
         Print("[CDS Telemetry] ServerLab API " + ServerLabApi.VERSION.ToString() + " loaded. Events: " + active.ToString() + ", commands: " + m_CDSConfig.AllowCommands.ToString());
@@ -718,6 +722,224 @@ modded class MissionServer
         return text;
     }
 
+    // Puts one item in the player's inventory, or at their feet when there is no room.
+    protected bool CDSGiveTo(PlayerBase player, string type)
+    {
+        if (player.GetInventory().CreateInInventory(type))
+            return true;
+        vector feet = player.GetPosition();
+        return GetGame().CreateObjectEx(type, feet, ECE_PLACE_ON_SURFACE) != null;
+    }
+
+    // "ClassName PlayerName": one item straight into the player's inventory.
+    protected string CDSGive(string argument)
+    {
+        string type, wanted;
+        if (!CDSSplit(argument, type, wanted))
+            return "Give a class name and a player name.";
+        if (!GetGame().ConfigIsExisting("CfgVehicles " + type) && !GetGame().ConfigIsExisting("CfgWeapons " + type) && !GetGame().ConfigIsExisting("CfgMagazines " + type))
+            return "No item called " + type + ".";
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        if (!CDSGiveTo(player, type))
+            return "The game could not create " + type + ".";
+        return type + " given to " + player.GetIdentity().GetName() + ".";
+    }
+
+    // "m4|ak|sniper PlayerName": a weapon in the hands with magazines, ammo and a vest.
+    protected string CDSKit(string argument)
+    {
+        string style, wanted;
+        if (!CDSSplit(argument, style, wanted))
+            return "Give a kit (m4, ak, sniper) and a player name.";
+        style.ToLower();
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        string gun;
+        TStringArray items;
+        if (style == "m4")
+        {
+            gun = "M4A1";
+            items = {"Mag_STANAG_30Rnd", "Mag_STANAG_30Rnd", "Mag_STANAG_30Rnd", "AmmoBox_556x45_20Rnd", "PlateCarrierVest"};
+        }
+        else if (style == "ak")
+        {
+            gun = "AKM";
+            items = {"Mag_AKM_30Rnd", "Mag_AKM_30Rnd", "Mag_AKM_30Rnd", "AmmoBox_762x39_20Rnd", "PlateCarrierVest"};
+        }
+        else if (style == "sniper")
+        {
+            gun = "Mosin9130";
+            items = {"PUScopeOptic", "Ammo_762x54", "Ammo_762x54", "GhillieSuit_Woodland"};
+        }
+        else
+            return "Unknown kit. Use m4, ak or sniper.";
+        int given = 0;
+        // The vest first, so the magazines have room.
+        for (int i = items.Count() - 1; i >= 0; i--)
+        {
+            if (CDSGiveTo(player, items[i]))
+                given++;
+        }
+        EntityAI weapon = player.GetHumanInventory().GetEntityInHands();
+        if (!weapon)
+            weapon = player.GetHumanInventory().CreateInHands(gun);
+        else
+            weapon = player.GetInventory().CreateInInventory(gun);
+        if (!weapon)
+            CDSGiveTo(player, gun);
+        return gun + " and " + given.ToString() + " items given to " + player.GetIdentity().GetName() + ".";
+    }
+
+    // One camp piece: x to the right and z forward of the centre (metres), turned with the camp.
+    protected Object CDSPiece(string type, vector centre, float yaw, float x, float z, float turn)
+    {
+        float a = yaw * Math.DEG2RAD;
+        vector spot = centre + Vector(x * Math.Cos(a) + z * Math.Sin(a), 0, z * Math.Cos(a) - x * Math.Sin(a));
+        spot[1] = GetGame().SurfaceY(spot[0], spot[2]);
+        int flags = ECE_PLACE_ON_SURFACE;
+        bool solid = type.IndexOf("Land_") == 0 || type.IndexOf("StaticObj_") == 0 || type.IndexOf("Wreck_") == 0;
+        if (solid)
+            flags = ECE_SETUP | ECE_UPDATEPATHGRAPH | ECE_CREATEPHYSICS | ECE_NOLIFETIME;
+        else if (GetGame().IsKindOf(type, "DZ_LightAI"))
+            flags = ECE_PLACE_ON_SURFACE | ECE_INITAI | ECE_EQUIP_ATTACHMENTS;
+        Object thing = GetGame().CreateObjectEx(type, spot, flags);
+        if (!thing)
+            return null;
+        thing.SetOrientation(Vector(yaw + turn, 0, 0));
+        TentBase tent = TentBase.Cast(thing);
+        if (tent)
+            tent.Pitch(true);
+        m_CDSHorde.Insert(thing);
+        return thing;
+    }
+
+    protected void CDSFill(Object holder, TStringArray items)
+    {
+        EntityAI chest = EntityAI.Cast(holder);
+        if (!chest)
+            return;
+        foreach (string item : items)
+            chest.GetInventory().CreateInInventory(item);
+    }
+
+    protected int CDSGuards(vector centre, int count, TStringArray kinds)
+    {
+        int made = 0;
+        for (int i = 0; i < count; i++)
+        {
+            float angle = Math.RandomFloat(0, Math.PI2);
+            float distance = Math.RandomFloat(12, 22);
+            vector spot = centre + Vector(Math.Cos(angle) * distance, 0, Math.Sin(angle) * distance);
+            Object guard = CDSPlace(kinds.GetRandomElement(), spot);
+            if (!guard)
+                continue;
+            m_CDSHorde.Insert(guard);
+            made++;
+        }
+        return made;
+    }
+
+    // "ClassName PlayerName": one building or item where the player looks, its front towards the player.
+    protected string CDSBuildOne(string argument)
+    {
+        string type, wanted;
+        if (!CDSSplit(argument, type, wanted))
+            return "Give a class name and a player name.";
+        if (!GetGame().ConfigIsExisting("CfgVehicles " + type))
+            return "No building or item called " + type + ".";
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        vector hit, normal;
+        if (!CDSLookPoint(player, hit, normal))
+            return "Nothing in sight within 500 m. Look a little down at the ground.";
+        vector back = player.GetPosition() - hit;
+        if (!CDSPiece(type, hit, back.VectorToAngles()[0], 0, 0, 0))
+            return "The game could not create " + type + ".";
+        float away = vector.Distance(player.GetPosition(), hit);
+        return type + " built " + Math.Round(away).ToString() + " m away.";
+    }
+
+    // "style guards PlayerName": a whole camp where the player looks (bandit, military, crash or survivor).
+    protected string CDSCamp(string argument)
+    {
+        string style, rest, first, wanted;
+        if (!CDSSplit(argument, style, rest) || !CDSSplit(rest, first, wanted))
+            return "Give a style (bandit, military, crash, survivor), a number of guards and a player name.";
+        style.ToLower();
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        vector hit, normal;
+        if (!CDSLookPoint(player, hit, normal))
+            return "Nothing in sight within 500 m. Look a little down at the ground.";
+        int guards = Math.Clamp(first.ToInt(), 0, 30);
+        vector back = player.GetPosition() - hit;
+        float yaw = back.VectorToAngles()[0];
+        TStringArray civilians = {"ZmbM_CitizenASkinny_Brown", "ZmbM_HermitSkinny_Beige", "ZmbF_CitizenANormal_Blue", "ZmbM_FarmerFat_Green"};
+        TStringArray soldiers = {"ZmbM_SoldierNormal", "ZmbM_PatrolNormal_Autumn", "ZmbM_PatrolNormal_Flat"};
+        TStringArray wolves = {"Animal_CanisLupus_Grey", "Animal_CanisLupus_White"};
+        TStringArray banditLoot = {"AKM", "Mag_AKM_30Rnd", "Mag_AKM_30Rnd", "AmmoBox_762x39_20Rnd", "BandageDressing", "BakedBeansCan", "Matchbox"};
+        TStringArray armyLoot = {"M4A1", "Mag_STANAG_30Rnd", "Mag_STANAG_30Rnd", "AmmoBox_556x45_20Rnd", "PlateCarrierVest", "BallisticHelmet_Green"};
+        TStringArray medicine = {"BandageDressing", "Morphine", "Epinephrine", "TetracyclineAntibiotics", "Canteen", "BakedBeansCan"};
+        TStringArray survivorLoot = {"Mosin9130", "Ammo_762x54", "BandageDressing", "Canteen", "BakedBeansCan", "Matchbox", "HuntingKnife"};
+        int made = 0;
+        if (style == "bandit")
+        {
+            if (CDSPiece("MediumTent", hit, yaw, -5, 3, 90)) made++;
+            if (CDSPiece("MediumTent", hit, yaw, 5, 3, -90)) made++;
+            if (CDSPiece("Fireplace", hit, yaw, 0, 0, 0)) made++;
+            if (CDSPiece("Barrel_Red", hit, yaw, 3, -3, 0)) made++;
+            if (CDSPiece("Barrel_Blue", hit, yaw, -3, -3, 0)) made++;
+            if (CDSPiece("Land_Mil_Fortified_Nest_Small", hit, yaw, 0, -9, 180)) made++;
+            Object loot = CDSPiece("WoodenCrate", hit, yaw, 0, 5, 0);
+            CDSFill(loot, banditLoot);
+            if (loot) made++;
+            return made.ToString() + " camp pieces, " + CDSGuards(hit, guards, civilians).ToString() + " guards (bandit).";
+        }
+        if (style == "military")
+        {
+            if (CDSPiece("Land_Mil_Tent_Big", hit, yaw, 0, 8, 0)) made++;
+            if (CDSPiece("Land_Mil_Fortified_Nest_Small", hit, yaw, -9, -6, 200)) made++;
+            if (CDSPiece("Land_Mil_Fortified_Nest_Small", hit, yaw, 9, -6, 160)) made++;
+            if (CDSPiece("Land_Mil_Tower_Small", hit, yaw, -12, 10, 0)) made++;
+            if (CDSPiece("Barrel_Green", hit, yaw, 5, 2, 0)) made++;
+            Object arms = CDSPiece("WoodenCrate", hit, yaw, 3, 0, 0);
+            CDSFill(arms, armyLoot);
+            Object medic = CDSPiece("SeaChest", hit, yaw, -3, 0, 0);
+            CDSFill(medic, medicine);
+            if (arms) made++;
+            if (medic) made++;
+            return made.ToString() + " camp pieces, " + CDSGuards(hit, guards, soldiers).ToString() + " guards (military).";
+        }
+        if (style == "crash")
+        {
+            if (CDSPiece("Wreck_Mi8_Crashed", hit, yaw, 0, 0, Math.RandomFloat(0, 360))) made++;
+            Object first_crate = CDSPiece("WoodenCrate", hit, yaw, 8, 5, 0);
+            CDSFill(first_crate, armyLoot);
+            Object second_crate = CDSPiece("WoodenCrate", hit, yaw, -8, -5, 0);
+            CDSFill(second_crate, medicine);
+            if (first_crate) made++;
+            if (second_crate) made++;
+            return made.ToString() + " camp pieces, " + CDSGuards(hit, guards, soldiers).ToString() + " guards (crash).";
+        }
+        if (style == "survivor")
+        {
+            if (CDSPiece("LargeTent", hit, yaw, 0, 5, 0)) made++;
+            if (CDSPiece("Fireplace", hit, yaw, 0, 0, 0)) made++;
+            if (CDSPiece("Barrel_Blue", hit, yaw, 3, 0, 0)) made++;
+            if (CDSPiece("Land_Misc_Toilet_Dry", hit, yaw, 9, 7, 0)) made++;
+            Object stash = CDSPiece("SeaChest", hit, yaw, -3, 0, 0);
+            CDSFill(stash, survivorLoot);
+            if (stash) made++;
+            return made.ToString() + " camp pieces, " + CDSGuards(hit, guards, wolves).ToString() + " guards (survivor).";
+        }
+        return "Unknown style. Use bandit, military, crash or survivor.";
+    }
+
     // Removes everything ServerLab spawned on a route or with spawn_look.
     protected string CDSHordeClear()
     {
@@ -969,6 +1191,14 @@ modded class MissionServer
                 result.CDSText = CDSHordeSpeed(command.CDSArgument);
             else if (command.CDSCommandName == "spawn_look")
                 result.CDSText = CDSSpawnLook(command.CDSArgument);
+            else if (command.CDSCommandName == "build")
+                result.CDSText = CDSBuildOne(command.CDSArgument);
+            else if (command.CDSCommandName == "camp")
+                result.CDSText = CDSCamp(command.CDSArgument);
+            else if (command.CDSCommandName == "give")
+                result.CDSText = CDSGive(command.CDSArgument);
+            else if (command.CDSCommandName == "kit")
+                result.CDSText = CDSKit(command.CDSArgument);
             else
                 ServerLabApi.OnCommand().Invoke(command.CDSCommandName, command.CDSArgument);
         }
