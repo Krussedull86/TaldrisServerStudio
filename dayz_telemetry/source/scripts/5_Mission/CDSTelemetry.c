@@ -759,20 +759,24 @@ modded class MissionServer
             return "No single player named " + wanted + " on the server.";
         string gun;
         TStringArray items;
+        TStringArray parts;
         if (style == "m4")
         {
             gun = "M4A1";
+            parts = {"M4_CQBBttstck", "M4_RISHndgrd", "ACOGOptic", "M4_Suppressor", "UniversalLight", "M9A1_Bayonet"};
             items = {"Mag_STANAG_30Rnd", "Mag_STANAG_30Rnd", "Mag_STANAG_30Rnd", "AmmoBox_556x45_20Rnd", "PlateCarrierVest"};
         }
         else if (style == "ak")
         {
             gun = "AKM";
+            parts = {"AK_PlasticBttstck", "AK_RailHndgrd", "KobraOptic", "AK_Suppressor", "UniversalLight", "AK_Bayonet"};
             items = {"Mag_AKM_30Rnd", "Mag_AKM_30Rnd", "Mag_AKM_30Rnd", "AmmoBox_762x39_20Rnd", "PlateCarrierVest"};
         }
         else if (style == "sniper")
         {
             gun = "Mosin9130";
-            items = {"PUScopeOptic", "Ammo_762x54", "Ammo_762x54", "GhillieSuit_Woodland"};
+            parts = {"PUScopeOptic", "Mosin_Bayonet"};
+            items = {"Ammo_762x54", "Ammo_762x54", "GhillieSuit_Woodland"};
         }
         else
             return "Unknown kit. Use m4, ak or sniper.";
@@ -789,8 +793,24 @@ modded class MissionServer
         else
             weapon = player.GetInventory().CreateInInventory(gun);
         if (!weapon)
+        {
             CDSGiveTo(player, gun);
-        return gun + " and " + given.ToString() + " items given to " + player.GetIdentity().GetName() + ".";
+            return gun + " (no room in the hands) and " + given.ToString() + " items given.";
+        }
+        // A complete weapon: every part on, and a battery in the light.
+        int fitted = 0;
+        foreach (string part : parts)
+        {
+            EntityAI piece = weapon.GetInventory().CreateAttachment(part);
+            if (!piece)
+                continue;
+            fitted++;
+            if (part == "UniversalLight")
+                piece.GetInventory().CreateAttachment("Battery9V");
+        }
+        string text = gun + " with " + fitted.ToString() + " of " + parts.Count().ToString() + " parts";
+        text += ", and " + given.ToString() + " items given.";
+        return text;
     }
 
     // One camp piece: x to the right and z forward of the centre (metres), turned with the camp.
