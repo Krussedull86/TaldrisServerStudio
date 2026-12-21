@@ -86,6 +86,17 @@ class CDSSnapshot
     ref array<ref ServerLabMetric> CDSMetrics = new array<ref ServerLabMetric>;
     ref array<ref ServerLabVehicle> CDSVehicleList = new array<ref ServerLabVehicle>;
 };
+// One infected walking a route of checkpoints, steered by ServerLab until it sees someone.
+class CDSWalker
+{
+    DayZInfected CDSZombie;
+    ref array<vector> CDSPoints;
+    int CDSNext;
+    vector CDSLast;
+    float CDSStuck;
+    bool CDSRoad;
+}
+
 modded class MissionServer
 {
     protected ref CDSModConfig m_CDSConfig;
@@ -108,6 +119,11 @@ modded class MissionServer
     protected bool m_CDSTruncated;
     protected int m_CDSBatch;
     protected float m_CDSCommandWait;
+    protected float m_CDSSteerWait;
+    protected float m_CDSHordeLogWait;
+    protected ref array<ref CDSWalker> m_CDSWalkers = new array<ref CDSWalker>;
+    protected ref array<Object> m_CDSHorde = new array<Object>;
+    protected ref array<vector> m_CDSMarks = new array<vector>;
 
     override void OnInit()
     {
@@ -135,6 +151,19 @@ modded class MissionServer
         ServerLabApi.RegisterCommand("teleport");
         ServerLabApi.RegisterCommand("horde");
         ServerLabApi.RegisterCommand("heal");
+        ServerLabApi.RegisterCommand("horde_route");
+        ServerLabApi.RegisterCommand("horde_ahead");
+        ServerLabApi.RegisterCommand("roof");
+        ServerLabApi.RegisterCommand("look");
+        ServerLabApi.RegisterCommand("horde_target");
+        ServerLabApi.RegisterCommand("horde_look");
+        ServerLabApi.RegisterCommand("horde_forward");
+        ServerLabApi.RegisterCommand("surface");
+        ServerLabApi.RegisterCommand("horde_clear");
+        ServerLabApi.RegisterCommand("horde_status");
+        ServerLabApi.RegisterCommand("mark");
+        ServerLabApi.RegisterCommand("mark_clear");
+        ServerLabApi.RegisterCommand("horde_marks");
         // A command left from before the start must not run now.
         DeleteFile("$profile:CDSTelemetry/command.json");
         Print("[CDS Telemetry] ServerLab API " + ServerLabApi.VERSION.ToString() + " loaded. Events: " + active.ToString() + ", commands: " + m_CDSConfig.AllowCommands.ToString());
@@ -266,6 +295,489 @@ modded class MissionServer
         return made.ToString() + " infected around " + man.GetIdentity().GetName() + ".";
     }
 
+    // The road surface at a spot, or "" when there is no road there.
+    protected string CDSRoadAt(float x, float z)
+    {
+        SurfaceDetectionParameters query = new SurfaceDetectionParameters;
+        query.type = SurfaceDetectionType.Roadway;
+        query.position = Vector(x, GetGame().SurfaceY(x, z) + 2, z);
+        query.rsd = RoadSurfaceDetection.UNDER;
+        SurfaceDetectionResult answer = new SurfaceDetectionResult;
+        // Roads come back as a nameless object; only a building floor is not a road.
+        string name;
+        if (GetGame().GetSurface(query, answer) && answer.surface && !House.Cast(answer.object))
+            name = answer.surface.GetName();
+        string ground;
+        GetGame().SurfaceGetType(x, z, ground);
+        name = name + " " + ground;
+        name.ToLower();
+        TStringArray roads = {"asphalt", "gravel", "road", "concrete", "cobble", "tarmac"};
+        foreach (string road : roads)
+        {
+            if (name.IndexOf(road) >= 0)
+                return name;
+        }
+        return "";
+    }
+
+    // "PlayerName": what the ground and the road layer are where the player stands.
+    protected string CDSSurface(string wanted)
+    {
+        Man man = CDSFindPlayer(wanted);
+        if (!man)
+            return "No single player named " + wanted + " on the server.";
+        vector at = man.GetPosition();
+        string ground;
+        GetGame().SurfaceGetType(at[0], at[2], ground);
+        SurfaceDetectionParameters query = new SurfaceDetectionParameters;
+        query.type = SurfaceDetectionType.Roadway;
+        query.position = Vector(at[0], GetGame().SurfaceY(at[0], at[2]) + 2, at[2]);
+        query.rsd = RoadSurfaceDetection.UNDER;
+        SurfaceDetectionResult answer = new SurfaceDetectionResult;
+        string roadway = "none";
+        if (GetGame().GetSurface(query, answer) && answer.surface)
+            roadway = answer.surface.GetName();
+        string objectName = "no object";
+        if (answer.object)
+            objectName = answer.object.GetType();
+        bool isRoad = CDSRoadAt(at[0], at[2]) != "";
+        string text = "Ground: " + ground + ". Roadway: " + roadway;
+        text += " (" + objectName + "). Counts as road: " + isRoad.ToString() + ".";
+        return text;
+    }
+
+    // A walkable route between the checkpoints from the game's navmesh, preferring roads.
+    protected array<vector> CDSPath(array<vector> points)
+    {
+        PGFilter filter = new PGFilter;
+        filter.SetFlags(PGPolyFlags.ALL, PGPolyFlags.DISABLED, PGPolyFlags.NONE);
+        filter.SetCost(PGAreaType.ROADWAY, 1);
+        filter.SetCost(PGAreaType.TERRAIN, 6);
+        filter.SetCost(PGAreaType.TREE, 8);
+        filter.SetCost(PGAreaType.OBJECTS, 8);
+        AIWorld world = GetGame().GetWorld().GetAIWorld();
+        array<vector> path = new array<vector>;
+        for (int i = 0; i + 1 < points.Count(); i++)
+        {
+            vector from = points[i];
+            vector to = points[i + 1];
+            from[1] = GetGame().SurfaceY(from[0], from[2]);
+            to[1] = GetGame().SurfaceY(to[0], to[2]);
+            TVectorArray part = new TVectorArray;
+            if (!world.FindPath(from, to, filter, part) || part.Count() < 2)
+            {
+                part.Clear();
+                part.Insert(from);
+                part.Insert(to);
+            }
+            for (int k = 0; k < part.Count(); k++)
+            {
+                if (path.Count() == 0 || k > 0)
+                    path.Insert(part[k]);
+            }
+        }
+        return path;
+    }
+
+    // Infected that walk a route together at walking speed; they attack as usual when they notice someone.
+    protected string CDSRoute(int count, array<vector> points, bool road = false)
+    {
+        if (points.Count() < 2)
+            return "A route needs at least two points.";
+        if (road && CDSRoadAt(points[0][0], points[0][2]) == "")
+            return "The spot you look at is not on a road. Look at the road itself.";
+        array<vector> path = points;
+        if (!road)
+            path = CDSPath(points);
+        TStringArray kinds = {"ZmbM_CitizenASkinny_Brown", "ZmbM_HermitSkinny_Beige", "ZmbF_CitizenANormal_Blue", "ZmbM_FarmerFat_Green", "ZmbF_JournalistNormal_White", "ZmbM_SoldierNormal"};
+        int made = 0;
+        for (int i = 0; i < count; i++)
+        {
+            vector spot = points[0] + Vector(Math.RandomFloat(-6, 6), 0, Math.RandomFloat(-6, 6));
+            DayZInfected zombie = DayZInfected.Cast(CDSPlace(kinds.GetRandomElement(), spot));
+            if (!zombie)
+                continue;
+            CDSWalker walker = new CDSWalker;
+            walker.CDSZombie = zombie;
+            walker.CDSPoints = path;
+            walker.CDSNext = 1;
+            walker.CDSLast = zombie.GetPosition();
+            walker.CDSRoad = road;
+            m_CDSWalkers.Insert(walker);
+            m_CDSHorde.Insert(zombie);
+            made++;
+        }
+        return made.ToString() + " infected walk a route of " + path.Count().ToString() + " path points.";
+    }
+
+    protected void CDSSteer()
+    {
+        for (int i = m_CDSWalkers.Count() - 1; i >= 0; i--)
+        {
+            CDSWalker walker = m_CDSWalkers[i];
+            if (!walker.CDSZombie || !walker.CDSZombie.IsAlive())
+            {
+                m_CDSWalkers.Remove(i);
+                continue;
+            }
+            DayZInfectedInputController input = walker.CDSZombie.GetInputController();
+            if (!input)
+                continue;
+            // At the end of the route the game's own AI takes over for good.
+            if (walker.CDSNext >= walker.CDSPoints.Count())
+            {
+                input.OverrideMovementSpeed(false, 0);
+                input.OverrideHeading(false, 0);
+                m_CDSWalkers.Remove(i);
+                continue;
+            }
+            // Chasing or fighting someone: the game's AI leads; back on the route once it calms down.
+            if (input.GetMindState() >= DayZInfectedConstants.MINDSTATE_CHASE)
+            {
+                input.OverrideMovementSpeed(false, 0);
+                input.OverrideHeading(false, 0);
+                walker.CDSStuck = 0;
+                walker.CDSLast = walker.CDSZombie.GetPosition();
+                continue;
+            }
+            vector here = walker.CDSZombie.GetPosition();
+            // Stuck for four seconds: try the next point of the path.
+            if (vector.Distance(here, walker.CDSLast) < 0.3)
+                walker.CDSStuck += 0.5;
+            else
+                walker.CDSStuck = 0;
+            walker.CDSLast = here;
+            vector way = walker.CDSPoints[walker.CDSNext] - here;
+            way[1] = 0;
+            if (walker.CDSRoad && way.Length() >= 15)
+            {
+                // Follow the road: of the spots 10 m ahead that are on a road, the one closest to the goal's direction.
+                float goal = way.VectorToAngles()[0];
+                float bestTurn = 1000;
+                vector best = way;
+                for (float turn = -75; turn <= 75; turn += 15)
+                {
+                    float angle = (goal + turn) * Math.DEG2RAD;
+                    vector probe = here + Vector(Math.Sin(angle) * 10, 0, Math.Cos(angle) * 10);
+                    if (CDSRoadAt(probe[0], probe[2]) != "" && Math.AbsFloat(turn) < bestTurn)
+                    {
+                        bestTurn = Math.AbsFloat(turn);
+                        best = probe - here;
+                    }
+                }
+                way = best;
+                if (walker.CDSStuck >= 4)
+                {
+                    // Stuck on the road: let the game's AI free it for a moment.
+                    input.OverrideMovementSpeed(false, 0);
+                    input.OverrideHeading(false, 0);
+                    walker.CDSStuck = 0;
+                    continue;
+                }
+                input.OverrideMovementSpeed(true, 1);
+                input.OverrideHeading(true, way.VectorToAngles()[0] * Math.DEG2RAD);
+                continue;
+            }
+            if (way.Length() < 2.5 || (walker.CDSRoad && way.Length() < 15) || walker.CDSStuck >= 4)
+            {
+                walker.CDSNext++;
+                walker.CDSStuck = 0;
+                continue;
+            }
+            input.OverrideMovementSpeed(true, 1);
+            input.OverrideHeading(true, way.VectorToAngles()[0] * Math.DEG2RAD);
+        }
+    }
+
+    // Where a player looks: the first thing hit within 500 m.
+    protected bool CDSLookPoint(PlayerBase player, out vector hit, out vector normal)
+    {
+        float pitch = 0;
+        HumanCommandWeapons weapons = player.GetCommandModifier_Weapons();
+        if (weapons)
+            pitch = weapons.GetBaseAimingAngleUD() * Math.DEG2RAD;
+        vector flat = player.GetDirection();
+        flat[1] = 0;
+        flat.Normalize();
+        vector look = flat * Math.Cos(pitch) + Vector(0, Math.Sin(pitch), 0);
+        vector eye = player.GetPosition() + Vector(0, 1.6, 0);
+        int component;
+        set<Object> found = new set<Object>;
+        return DayZPhysics.RaycastRV(eye, eye + look * 500, hit, normal, component, found, null, player, false, false, ObjIntersectView);
+    }
+
+    // "PlayerName": to the first thing the player is looking at, up to 500 m away.
+    protected string CDSLook(string wanted)
+    {
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        if (player.GetParent())
+            return player.GetIdentity().GetName() + " is in a vehicle; ask them to get out first.";
+        vector hit, normal;
+        if (!CDSLookPoint(player, hit, normal))
+            return "Nothing in sight within 500 m.";
+        vector spot = hit;
+        if (normal[1] < 0.5)
+        {
+            vector back = player.GetDirection();
+            back[1] = 0;
+            back.Normalize();
+            spot = hit - back * 0.6;  // a wall: stand just in front of it
+        }
+        float distance = vector.Distance(player.GetPosition(), hit);
+        spot[1] = spot[1] + 0.3;
+        player.SetPosition(spot);
+        return player.GetIdentity().GetName() + " moved " + Math.Round(distance).ToString() + " m to where they looked.";
+    }
+
+    // "count PlayerName": infected appear where the player looks and walk to the player along the roads.
+    protected string CDSHordeLook(string argument)
+    {
+        string first, wanted;
+        if (!CDSSplit(argument, first, wanted))
+            return "Give a count and a player name.";
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        vector hit, normal;
+        if (!CDSLookPoint(player, hit, normal))
+            return "Nothing in sight within 500 m.";
+        array<vector> points = new array<vector>;
+        points.Insert(hit);
+        points.Insert(player.GetPosition());
+        return CDSRoute(Math.Clamp(first.ToInt(), 1, 250), points);
+    }
+
+    // "count metres PlayerName": infected appear where the player looks and walk on along the roads,
+    // that many metres further in the direction the player looks.
+    protected string CDSHordeForward(string argument)
+    {
+        string first, rest, second, wanted;
+        if (!CDSSplit(argument, first, rest) || !CDSSplit(rest, second, wanted))
+            return "Give a count, metres and a player name.";
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        vector hit, normal;
+        if (!CDSLookPoint(player, hit, normal))
+            return "Nothing in sight within 500 m.";
+        vector ahead = player.GetDirection();
+        ahead[1] = 0;
+        ahead.Normalize();
+        float metres = Math.Clamp(second.ToFloat(), 20, 3000);
+        array<vector> points = new array<vector>;
+        // Never into the sea or a pond: pull the goal back towards land.
+        vector goal = hit + ahead * metres;
+        while (metres > 20 && (GetGame().SurfaceIsSea(goal[0], goal[2]) || GetGame().SurfaceIsPond(goal[0], goal[2])))
+        {
+            metres -= 25;
+            goal = hit + ahead * metres;
+        }
+        points.Insert(hit);
+        points.Insert(goal);
+        return CDSRoute(Math.Clamp(first.ToInt(), 1, 250), points, true);
+    }
+
+    // Where the walking infected are: their middle, how many are on a road, chasing, and where they go.
+    protected string CDSHordeStatus()
+    {
+        int alive = 0;
+        foreach (Object thing : m_CDSHorde)
+        {
+            if (thing && EntityAI.Cast(thing) && EntityAI.Cast(thing).IsAlive())
+                alive++;
+        }
+        if (m_CDSWalkers.Count() == 0)
+            return alive.ToString() + " spawned infected alive, none walking a route.";
+        vector middle = "0 0 0";
+        int onRoad = 0;
+        int chasing = 0;
+        foreach (CDSWalker walker : m_CDSWalkers)
+        {
+            if (!walker.CDSZombie)
+                continue;
+            vector here = walker.CDSZombie.GetPosition();
+            middle = middle + here;
+            if (CDSRoadAt(here[0], here[2]) != "")
+                onRoad++;
+            DayZInfectedInputController input = walker.CDSZombie.GetInputController();
+            if (input && input.GetMindState() >= DayZInfectedConstants.MINDSTATE_CHASE)
+                chasing++;
+        }
+        middle = middle * (1.0 / m_CDSWalkers.Count());
+        CDSWalker one = m_CDSWalkers[0];
+        vector goal = one.CDSPoints[Math.Min(one.CDSNext, one.CDSPoints.Count() - 1)];
+        string text = m_CDSWalkers.Count().ToString() + " walking (" + alive.ToString() + " alive)";
+        text += ", middle at " + Math.Round(middle[0]).ToString() + ", " + Math.Round(middle[2]).ToString();
+        text += "; " + onRoad.ToString() + " on a road, " + chasing.ToString() + " chasing";
+        text += "; heading for " + Math.Round(goal[0]).ToString() + ", " + Math.Round(goal[2]).ToString();
+        float away = vector.Distance(middle, goal);
+        text += ", " + Math.Round(away).ToString() + " m away.";
+        return text;
+    }
+
+    // "PlayerName": remembers the spot the player looks at as the next checkpoint (at most 10).
+    protected string CDSMark(string wanted)
+    {
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        vector hit, normal;
+        if (!CDSLookPoint(player, hit, normal))
+            return "Nothing in sight within 500 m. Look a little down at the ground.";
+        if (m_CDSMarks.Count() >= 10)
+            return "Already 10 checkpoints. Send the horde or clear them first.";
+        m_CDSMarks.Insert(hit);
+        string road = "on a road";
+        if (CDSRoadAt(hit[0], hit[2]) == "")
+            road = "not on a road";
+        string text = "Checkpoint " + m_CDSMarks.Count().ToString();
+        text += " at " + Math.Round(hit[0]).ToString() + ", " + Math.Round(hit[2]).ToString() + " (" + road + ").";
+        return text;
+    }
+
+    // "count [road|straight]": infected appear at the first checkpoint and walk the checkpoints in order,
+    // keeping to the roads between them (road, the default) or going straight from one to the next.
+    protected string CDSHordeMarks(string argument)
+    {
+        if (m_CDSMarks.Count() < 2)
+            return "Mark at least two checkpoints first.";
+        string first, mode;
+        if (!CDSSplit(argument, first, mode))
+        {
+            first = argument;
+            mode = "road";
+        }
+        mode.ToLower();
+        array<vector> points = new array<vector>;
+        points.Copy(m_CDSMarks);
+        string answer = CDSRoute(Math.Clamp(first.ToInt(), 1, 250), points, mode != "straight");
+        m_CDSMarks.Clear();
+        return answer;
+    }
+
+    // Removes every infected that ServerLab spawned on a route.
+    protected string CDSHordeClear()
+    {
+        int removed = 0;
+        foreach (Object zombie : m_CDSHorde)
+        {
+            if (zombie)
+            {
+                GetGame().ObjectDelete(zombie);
+                removed++;
+            }
+        }
+        m_CDSHorde.Clear();
+        m_CDSWalkers.Clear();
+        return removed.ToString() + " infected removed.";
+    }
+
+    // "PlayerName": every infected still walking a route gets a new route to where the player looks.
+    protected string CDSHordeTarget(string wanted)
+    {
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        vector hit, normal;
+        if (!CDSLookPoint(player, hit, normal))
+            return "Nothing in sight within 500 m.";
+        int moved = 0;
+        foreach (CDSWalker walker : m_CDSWalkers)
+        {
+            if (!walker.CDSZombie || !walker.CDSZombie.IsAlive())
+                continue;
+            array<vector> points = new array<vector>;
+            points.Insert(walker.CDSZombie.GetPosition());
+            points.Insert(hit);
+            walker.CDSPoints = CDSPath(points);
+            walker.CDSNext = 1;
+            walker.CDSStuck = 0;
+            moved++;
+        }
+        if (moved == 0)
+            return "No infected are walking a route now. Send a horde first.";
+        return moved.ToString() + " infected now walk to " + Math.Round(hit[0]).ToString() + ", " + Math.Round(hit[2]).ToString() + ".";
+    }
+
+    // "count x z x z ...": the first point is where they appear.
+    protected string CDSHordeRoute(string argument)
+    {
+        TStringArray parts = new TStringArray;
+        argument.Split(" ", parts);
+        if (parts.Count() < 5 || parts.Count() % 2 == 0)
+            return "Give a count and two or more x z points.";
+        array<vector> points = new array<vector>;
+        for (int i = 1; i + 1 < parts.Count(); i += 2)
+            points.Insert(Vector(parts[i].ToFloat(), 0, parts[i + 1].ToFloat()));
+        return CDSRoute(Math.Clamp(parts[0].ToInt(), 1, 250), points);
+    }
+
+    // "count PlayerName": they come along the way the player looks, 100 m ahead, and walk past them.
+    protected string CDSHordeAhead(string argument)
+    {
+        string first, wanted;
+        if (!CDSSplit(argument, first, wanted))
+            return "Give a count and a player name.";
+        Man man = CDSFindPlayer(wanted);
+        if (!man)
+            return "No single player named " + wanted + " on the server.";
+        vector at = man.GetPosition();
+        vector ahead = man.GetDirection();
+        ahead[1] = 0;
+        ahead.Normalize();
+        array<vector> points = new array<vector>;
+        for (float step = 100; step > -101; step -= 50)
+            points.Insert(at + ahead * step);
+        return CDSRoute(Math.Clamp(first.ToInt(), 1, 250), points);
+    }
+
+    // "PlayerName": onto the roof of the nearest house within 200 m.
+    protected string CDSRoof(string wanted)
+    {
+        Man man = CDSFindPlayer(wanted);
+        if (!man)
+            return "No single player named " + wanted + " on the server.";
+        PlayerBase player = PlayerBase.Cast(man);
+        if (player && player.GetParent())
+            return man.GetIdentity().GetName() + " is in a vehicle; ask them to get out first.";
+        vector at = man.GetPosition();
+        array<Object> objects = new array<Object>;
+        array<CargoBase> proxies = new array<CargoBase>;
+        GetGame().GetObjectsAtPosition(at, 200, objects, proxies);
+        Object best;
+        vector roof;
+        float nearest = 1000000;
+        foreach (Object thing : objects)
+        {
+            if (!House.Cast(thing))
+                continue;
+            vector centre = thing.GetPosition();
+            float ground = GetGame().SurfaceY(centre[0], centre[2]);
+            vector hit, normal;
+            int component;
+            set<Object> found = new set<Object>;
+            if (!DayZPhysics.RaycastRV(Vector(centre[0], ground + 40, centre[2]), Vector(centre[0], ground - 1, centre[2]), hit, normal, component, found, null, man, false, false, ObjIntersectGeom))
+                continue;
+            // A roof, not the ground: at least three metres up and a fairly flat spot.
+            if (hit[1] - ground < 3 || normal[1] < 0.5)
+                continue;
+            float distance = vector.Distance(at, centre);
+            if (distance < nearest)
+            {
+                nearest = distance;
+                best = thing;
+                roof = hit;
+            }
+        }
+        if (!best)
+            return "No house roof found within 200 m.";
+        roof[1] = roof[1] + 0.2;
+        man.SetPosition(roof);
+        return man.GetIdentity().GetName() + " is on the roof of " + best.GetType() + ", " + Math.Round(nearest).ToString() + " m away.";
+    }
+
     // "x z PlayerName": moves the player to that spot on the ground.
     protected string CDSTeleport(string argument)
     {
@@ -359,6 +871,35 @@ modded class MissionServer
                 result.CDSText = CDSHorde(command.CDSArgument);
             else if (command.CDSCommandName == "heal")
                 result.CDSText = CDSHeal(command.CDSArgument);
+            else if (command.CDSCommandName == "horde_route")
+                result.CDSText = CDSHordeRoute(command.CDSArgument);
+            else if (command.CDSCommandName == "horde_ahead")
+                result.CDSText = CDSHordeAhead(command.CDSArgument);
+            else if (command.CDSCommandName == "roof")
+                result.CDSText = CDSRoof(command.CDSArgument);
+            else if (command.CDSCommandName == "look")
+                result.CDSText = CDSLook(command.CDSArgument);
+            else if (command.CDSCommandName == "horde_target")
+                result.CDSText = CDSHordeTarget(command.CDSArgument);
+            else if (command.CDSCommandName == "horde_look")
+                result.CDSText = CDSHordeLook(command.CDSArgument);
+            else if (command.CDSCommandName == "horde_forward")
+                result.CDSText = CDSHordeForward(command.CDSArgument);
+            else if (command.CDSCommandName == "surface")
+                result.CDSText = CDSSurface(command.CDSArgument);
+            else if (command.CDSCommandName == "horde_clear")
+                result.CDSText = CDSHordeClear();
+            else if (command.CDSCommandName == "horde_status")
+                result.CDSText = CDSHordeStatus();
+            else if (command.CDSCommandName == "mark")
+                result.CDSText = CDSMark(command.CDSArgument);
+            else if (command.CDSCommandName == "mark_clear")
+            {
+                m_CDSMarks.Clear();
+                result.CDSText = "Checkpoints cleared.";
+            }
+            else if (command.CDSCommandName == "horde_marks")
+                result.CDSText = CDSHordeMarks(command.CDSArgument);
             else
                 ServerLabApi.OnCommand().Invoke(command.CDSCommandName, command.CDSArgument);
         }
@@ -382,6 +923,20 @@ modded class MissionServer
                 m_CDSCommandWait = 0;
                 CDSReadCommand();
             }
+        }
+        m_CDSSteerWait += timeslice;
+        if (m_CDSSteerWait >= 0.5)
+        {
+            m_CDSSteerWait = 0;
+            if (m_CDSWalkers.Count() > 0)
+                CDSSteer();
+        }
+        m_CDSHordeLogWait += timeslice;
+        if (m_CDSHordeLogWait >= 10)
+        {
+            m_CDSHordeLogWait = 0;
+            if (m_CDSWalkers.Count() > 0)
+                Print("[CDS Telemetry] Horde: " + CDSHordeStatus());
         }
         m_CDSWindow += timeslice;
         m_CDSFrames++;
