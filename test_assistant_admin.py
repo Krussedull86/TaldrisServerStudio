@@ -57,6 +57,17 @@ class RunTests(unittest.TestCase):
         with patch('mod_bridge.send', side_effect=lambda p, s, name, arg: f'{name}:{arg}') as send:
             return admin.run(engine, dict(id='one'), admin.check(body), 'Assistant Jarvina'), send
 
+    def test_game_commands_pass_their_argument_and_unknown_ones_are_refused(self):
+        engine = Engine()
+        self.assertEqual(
+            self.run_command(engine, command='game', name='camp', argument='fort  8 Krussedull')[0],
+            'camp:fort 8 Krussedull',
+        )
+        self.assertEqual(self.run_command(engine, command='game', name='ai_clear')[0], 'ai_clear:')
+        for bad in (dict(name='ping'), dict(name='camp', argument='a\nb'), dict(name='camp', argument='x' * 201)):
+            with self.assertRaises(ValueError):
+                admin.check(dict(command='game', **bad))
+
     def test_mod_commands_get_their_arguments_in_order(self):
         engine = Engine()
         self.assertEqual(self.run_command(engine, command='time', hour=12)[0], 'time:12')

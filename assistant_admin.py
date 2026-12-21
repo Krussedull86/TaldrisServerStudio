@@ -6,7 +6,17 @@ each one is written to the ServerLab log with the device that asked.
 
 import re
 
-COMMANDS = ('time', 'weather', 'spawn', 'horde', 'teleport', 'heal', 'say', 'kick', 'ban')
+COMMANDS = ('time', 'weather', 'spawn', 'horde', 'teleport', 'heal', 'say', 'kick', 'ban', 'game')
+# Event and game-master commands of the ServerLab server mod, passed on as written with one line of
+# arguments. Everything here only touches the game world (no files, no accounts, no RCon).
+GAME = tuple(
+    (
+        'overcast fog rain time spawn spawn_look build camp give kit heal teleport roof nudge look surface '
+        'godmode ammo horde horde_route horde_ahead horde_target horde_look horde_forward horde_marks '
+        'horde_speed horde_clear horde_status mark mark_clear hardcore zombies ai_spawn ai_patrol ai_clear '
+        'ai_status ai_rule convoy'
+    ).split()
+)
 CLASS = re.compile(r'[A-Za-z][A-Za-z0-9_]{1,63}')
 WEATHER = ('overcast', 'fog', 'rain')
 
@@ -57,6 +67,11 @@ def check(body):
             params['z'] = round(number(body.get('z'), 'z', 0, 25000))
     elif command == 'say':
         params['message'] = text(body.get('message'), 'message', 240)
+    elif command == 'game':
+        if body.get('name') not in GAME:
+            raise ValueError('Unknown game command. Allowed: ' + ', '.join(GAME))
+        params['name'] = body['name']
+        params['argument'] = text(body.get('argument', ''), 'argument', 200, True)
     elif command in ('kick', 'ban'):
         params['reason'] = text(body.get('reason', ''), 'reason', 80, True) or 'Administrator action'
         if command == 'ban':
@@ -108,6 +123,8 @@ def run(engine, p, params, by):
     def mod(name, argument):
         return send(p, engine.analytics.status(p).get('sample'), name, argument)
 
+    if command == 'game':
+        return mod(params['name'], params['argument'])
     if command == 'time':
         return mod('time', str(params['hour']))
     if command == 'weather':
