@@ -930,13 +930,13 @@ modded class MissionServer
             chest.GetInventory().CreateInInventory(item);
     }
 
-    protected int CDSGuards(vector centre, int count, TStringArray kinds)
+    protected int CDSGuards(vector centre, int count, TStringArray kinds, float near = 12, float far = 22)
     {
         int made = 0;
         for (int i = 0; i < count; i++)
         {
             float angle = Math.RandomFloat(0, Math.PI2);
-            float distance = Math.RandomFloat(12, 22);
+            float distance = Math.RandomFloat(near, far);
             vector spot = centre + Vector(Math.Cos(angle) * distance, 0, Math.Sin(angle) * distance);
             Object guard = CDSPlace(kinds.GetRandomElement(), spot);
             if (!guard)
@@ -945,6 +945,42 @@ modded class MissionServer
             made++;
         }
         return made;
+    }
+
+    // A large military camp, 40 x 40 m, walled in with a gate towards the player.
+    protected string CDSFort(vector hit, float yaw, int guards, TStringArray soldiers, TStringArray armyLoot, TStringArray medicine)
+    {
+        int made = 0;
+        int walls = 0;
+        // Walls every 4 m; the front side (towards the player) keeps an 8 m gate in the middle.
+        for (float along = -18; along <= 18; along += 4)
+        {
+            bool gate = along > -4 && along < 4;
+            if (!gate && CDSPiece("StaticObj_Wall_MilCnc_4", hit, yaw, along, -20, 0)) walls++;
+            if (CDSPiece("StaticObj_Wall_MilCnc_4", hit, yaw, along, 20, 0)) walls++;
+            if (CDSPiece("StaticObj_Wall_MilCnc_4", hit, yaw, -20, along, 90)) walls++;
+            if (CDSPiece("StaticObj_Wall_MilCnc_4", hit, yaw, 20, along, 90)) walls++;
+        }
+        if (CDSPiece("Land_Mil_Tent_Big1_1", hit, yaw, -9, 10, 0)) made++;
+        if (CDSPiece("Land_Mil_Tent_Big3", hit, yaw, 9, 10, 0)) made++;
+        if (CDSPiece("Land_Mil_GuardTower", hit, yaw, -15, 15, 0)) made++;
+        if (CDSPiece("Land_Mil_GuardTower", hit, yaw, 15, -15, 180)) made++;
+        if (CDSPiece("Land_Mil_GuardBox_Green", hit, yaw, 7, -17, 0)) made++;
+        if (CDSPiece("Land_Mil_Fortified_Nest_Small", hit, yaw, -7, -15, 180)) made++;
+        if (CDSPiece("StaticObj_Wall_MilCncBarrier", hit, yaw, 0, -26, 0)) made++;
+        if (CDSPiece("Fireplace", hit, yaw, 0, 2, 0)) made++;
+        if (CDSPiece("Barrel_Green", hit, yaw, 3, 2, 0)) made++;
+        if (CDSPiece("Barrel_Green", hit, yaw, -3, 2, 0)) made++;
+        Object arms = CDSPiece("WoodenCrate", hit, yaw, -2, 6, 0);
+        CDSFill(arms, armyLoot);
+        Object medic = CDSPiece("SeaChest", hit, yaw, 2, 6, 0);
+        CDSFill(medic, medicine);
+        if (arms) made++;
+        if (medic) made++;
+        int posted = CDSGuards(hit, guards, soldiers, 4, 16);
+        string text = walls.ToString() + " wall pieces, " + made.ToString() + " of 12 buildings and items";
+        text += ", " + posted.ToString() + " guards (fort).";
+        return text;
     }
 
     // "ClassName PlayerName": one building or item where the player looks, its front towards the player.
@@ -1042,7 +1078,9 @@ modded class MissionServer
             if (stash) made++;
             return made.ToString() + " camp pieces, " + CDSGuards(hit, guards, wolves).ToString() + " guards (survivor).";
         }
-        return "Unknown style. Use bandit, military, crash or survivor.";
+        if (style == "fort")
+            return CDSFort(hit, yaw, guards, soldiers, armyLoot, medicine);
+        return "Unknown style. Use bandit, military, fort, crash or survivor.";
     }
 
     // Removes everything ServerLab spawned on a route or with spawn_look.
