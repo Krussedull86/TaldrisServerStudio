@@ -125,6 +125,8 @@ modded class MissionServer
     protected ref array<ref CDSWalker> m_CDSWalkers = new array<ref CDSWalker>;
     protected ref array<Object> m_CDSHorde = new array<Object>;
     protected ref array<vector> m_CDSMarks = new array<vector>;
+    // Survivor AI that ServerLab spawned through DayZ-Expansion-AI (only when it is installed).
+    protected ref array<Object> m_CDSPeople = new array<Object>;
 
     override void OnInit()
     {
@@ -173,6 +175,10 @@ modded class MissionServer
         ServerLabApi.RegisterCommand("kit");
         ServerLabApi.RegisterCommand("hardcore");
         ServerLabApi.RegisterCommand("zombies");
+        ServerLabApi.RegisterCommand("ai_spawn");
+        ServerLabApi.RegisterCommand("ai_patrol");
+        ServerLabApi.RegisterCommand("ai_clear");
+        ServerLabApi.RegisterCommand("ai_status");
         // A command left from before the start must not run now.
         DeleteFile("$profile:CDSTelemetry/command.json");
         Print("[CDS Telemetry] ServerLab API " + ServerLabApi.VERSION.ToString() + " loaded. Events: " + active.ToString() + ", commands: " + m_CDSConfig.AllowCommands.ToString());
@@ -898,6 +904,166 @@ modded class MissionServer
         return "Infected now: " + CDSHardcore.Describe() + " (" + changed.ToString() + " near players).";
     }
 
+    // Faction names people use, turned into Expansion AI faction names.
+    protected string CDSFactionName(string wanted)
+    {
+        wanted.ToLower();
+        if (wanted == "bandit" || wanted == "bandits" || wanted == "raiders")
+            return "Raiders";
+        if (wanted == "soldier" || wanted == "soldiers" || wanted == "military" || wanted == "west")
+            return "West";
+        if (wanted == "east" || wanted == "russian")
+            return "East";
+        if (wanted == "guard" || wanted == "guards")
+            return "Guards";
+        if (wanted == "mercenary" || wanted == "mercenaries")
+            return "Mercenaries";
+        if (wanted == "civilian" || wanted == "civilians" || wanted == "survivor")
+            return "Civilian";
+        if (wanted == "passive")
+            return "Passive";
+        return "";
+    }
+
+#ifdef EXPANSIONMODAI
+    // Spawns a group of Expansion AI around a spot. how: "halt" stays, "loop", "alternate" or "once" walks the route.
+    protected int CDSPeopleAt(vector centre, int count, string factionName, float near, float far, string how, array<vector> route = null)
+    {
+        eAIFaction faction = eAIFaction.Create(factionName);
+        if (!faction)
+            return 0;
+        string loadout = faction.GetDefaultLoadout();
+        eAIGroup group;
+        int made = 0;
+        for (int i = 0; i < count; i++)
+        {
+            float angle = Math.RandomFloat(0, Math.PI2);
+            float distance = Math.RandomFloat(near, far);
+            vector spot = centre + Vector(Math.Cos(angle) * distance, 0, Math.Sin(angle) * distance);
+            spot[1] = GetGame().SurfaceY(spot[0], spot[2]);
+            eAIBase person = eAIBase.Cast(GetGame().CreateObject(eAISurvivor.GetQuasiRandom(), spot));
+            if (!person)
+                continue;
+            ExpansionHumanLoadout.Apply(person, loadout, true);
+            if (!group)
+            {
+                group = person.GetGroup();
+                group.SetFaction(faction);
+            }
+            else
+                person.SetGroup(group);
+            m_CDSPeople.Insert(person);
+            made++;
+        }
+        if (!group)
+            return 0;
+        group.ClearWaypoints();
+        if (route)
+        {
+            foreach (vector point : route)
+                group.AddWaypoint(point);
+        }
+        if (how == "loop")
+            group.SetWaypointBehaviour(eAIWaypointBehavior.LOOP);
+        else if (how == "alternate")
+            group.SetWaypointBehaviour(eAIWaypointBehavior.ALTERNATE);
+        else if (how == "once")
+            group.SetWaypointBehaviour(eAIWaypointBehavior.ONCE);
+        else
+            group.SetWaypointBehaviour(eAIWaypointBehavior.HALT);
+        return made;
+    }
+#endif
+
+    // "count faction PlayerName": armed survivors where the player looks (needs DayZ-Expansion-AI).
+    protected string CDSAISpawn(string argument)
+    {
+#ifdef EXPANSIONMODAI
+        string first, rest, kind, wanted;
+        if (!CDSSplit(argument, first, rest) || !CDSSplit(rest, kind, wanted))
+            return "Give a count, a faction (bandit, soldier, east, guard, mercenary, civilian, passive) and a player name.";
+        string factionName = CDSFactionName(kind);
+        if (factionName == "")
+            return "Unknown faction " + kind + ". Use bandit, soldier, east, guard, mercenary, civilian or passive.";
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        vector hit, normal;
+        if (!CDSLookPoint(player, hit, normal))
+            return "Nothing in sight within 500 m. Look a little down at the ground.";
+        int count = Math.Clamp(first.ToInt(), 1, 10);
+        int made = CDSPeopleAt(hit, count, factionName, 0, 5, "halt");
+        float away = vector.Distance(player.GetPosition(), hit);
+        return made.ToString() + " " + factionName + " AI placed " + Math.Round(away).ToString() + " m away.";
+#else
+        return "DayZ-Expansion-AI is not installed on this server.";
+#endif
+    }
+
+    // "count faction loop|alternate|once": a group that walks the checkpoints set with mark.
+    protected string CDSAIPatrol(string argument)
+    {
+#ifdef EXPANSIONMODAI
+        string first, rest, kind, how;
+        if (!CDSSplit(argument, first, rest))
+            return "Give a count, a faction and loop, alternate or once.";
+        if (!CDSSplit(rest, kind, how))
+        {
+            kind = rest;
+            how = "loop";
+        }
+        how.TrimInPlace();
+        how.ToLower();
+        if (how != "loop" && how != "alternate" && how != "once")
+            return "Give loop, alternate or once.";
+        string factionName = CDSFactionName(kind);
+        if (factionName == "")
+            return "Unknown faction " + kind + ". Use bandit, soldier, east, guard, mercenary, civilian or passive.";
+        if (m_CDSMarks.Count() < 2)
+            return "Set at least 2 checkpoints with mark first.";
+        array<vector> route = new array<vector>;
+        route.Copy(m_CDSMarks);
+        int count = Math.Clamp(first.ToInt(), 1, 10);
+        int made = CDSPeopleAt(route[0], count, factionName, 0, 4, how, route);
+        m_CDSMarks.Clear();
+        string text = made.ToString() + " " + factionName + " AI patrol " + route.Count().ToString();
+        text += " checkpoints (" + how + ").";
+        return text;
+#else
+        return "DayZ-Expansion-AI is not installed on this server.";
+#endif
+    }
+
+    protected string CDSAIClear()
+    {
+        int removed = 0;
+        foreach (Object person : m_CDSPeople)
+        {
+            if (!person)
+                continue;
+            GetGame().ObjectDelete(person);
+            removed++;
+        }
+        m_CDSPeople.Clear();
+        return removed.ToString() + " AI removed.";
+    }
+
+    protected string CDSAIStatus()
+    {
+#ifdef EXPANSIONMODAI
+        int alive = 0;
+        foreach (Object person : m_CDSPeople)
+        {
+            EntityAI living = EntityAI.Cast(person);
+            if (living && living.IsAlive())
+                alive++;
+        }
+        return alive.ToString() + " of " + m_CDSPeople.Count().ToString() + " spawned AI alive.";
+#else
+        return "DayZ-Expansion-AI is not installed on this server.";
+#endif
+    }
+
     // One camp piece: x to the right and z forward of the centre (metres), turned with the camp.
     protected Object CDSPiece(string type, vector centre, float yaw, float x, float z, float turn)
     {
@@ -930,8 +1096,13 @@ modded class MissionServer
             chest.GetInventory().CreateInInventory(item);
     }
 
-    protected int CDSGuards(vector centre, int count, TStringArray kinds, float near = 12, float far = 22)
+    protected int CDSGuards(vector centre, int count, TStringArray kinds, float near = 12, float far = 22, string faction = "")
     {
+#ifdef EXPANSIONMODAI
+        // With Expansion AI installed, a camp gets armed survivors of that faction as guards.
+        if (faction != "")
+            return CDSPeopleAt(centre, count, faction, near, far, "halt");
+#endif
         int made = 0;
         for (int i = 0; i < count; i++)
         {
@@ -977,7 +1148,7 @@ modded class MissionServer
         CDSFill(medic, medicine);
         if (arms) made++;
         if (medic) made++;
-        int posted = CDSGuards(hit, guards, soldiers, 4, 16);
+        int posted = CDSGuards(hit, guards, soldiers, 4, 16, "West");
         string text = walls.ToString() + " wall pieces, " + made.ToString() + " of 12 buildings and items";
         text += ", " + posted.ToString() + " guards (fort).";
         return text;
@@ -1039,7 +1210,7 @@ modded class MissionServer
             Object loot = CDSPiece("WoodenCrate", hit, yaw, 0, 5, 0);
             CDSFill(loot, banditLoot);
             if (loot) made++;
-            return made.ToString() + " camp pieces, " + CDSGuards(hit, guards, civilians).ToString() + " guards (bandit).";
+            return made.ToString() + " camp pieces, " + CDSGuards(hit, guards, civilians, 12, 22, "Raiders").ToString() + " guards (bandit).";
         }
         if (style == "military")
         {
@@ -1054,7 +1225,7 @@ modded class MissionServer
             CDSFill(medic, medicine);
             if (arms) made++;
             if (medic) made++;
-            return made.ToString() + " camp pieces, " + CDSGuards(hit, guards, soldiers).ToString() + " guards (military).";
+            return made.ToString() + " camp pieces, " + CDSGuards(hit, guards, soldiers, 12, 22, "West").ToString() + " guards (military).";
         }
         if (style == "crash")
         {
@@ -1065,7 +1236,7 @@ modded class MissionServer
             CDSFill(second_crate, medicine);
             if (first_crate) made++;
             if (second_crate) made++;
-            return made.ToString() + " camp pieces, " + CDSGuards(hit, guards, soldiers).ToString() + " guards (crash).";
+            return made.ToString() + " camp pieces, " + CDSGuards(hit, guards, soldiers, 12, 22, "Mercenaries").ToString() + " guards (crash).";
         }
         if (style == "survivor")
         {
@@ -1346,6 +1517,14 @@ modded class MissionServer
                 result.CDSText = CDSHardcoreSwitch(command.CDSArgument);
             else if (command.CDSCommandName == "zombies")
                 result.CDSText = CDSZombieRules(command.CDSArgument);
+            else if (command.CDSCommandName == "ai_spawn")
+                result.CDSText = CDSAISpawn(command.CDSArgument);
+            else if (command.CDSCommandName == "ai_patrol")
+                result.CDSText = CDSAIPatrol(command.CDSArgument);
+            else if (command.CDSCommandName == "ai_clear")
+                result.CDSText = CDSAIClear();
+            else if (command.CDSCommandName == "ai_status")
+                result.CDSText = CDSAIStatus();
             else
                 ServerLabApi.OnCommand().Invoke(command.CDSCommandName, command.CDSArgument);
         }
