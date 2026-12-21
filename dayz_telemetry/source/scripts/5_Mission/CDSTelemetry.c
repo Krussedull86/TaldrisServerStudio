@@ -172,6 +172,7 @@ modded class MissionServer
         ServerLabApi.RegisterCommand("give");
         ServerLabApi.RegisterCommand("kit");
         ServerLabApi.RegisterCommand("hardcore");
+        ServerLabApi.RegisterCommand("zombies");
         // A command left from before the start must not run now.
         DeleteFile("$profile:CDSTelemetry/command.json");
         Print("[CDS Telemetry] ServerLab API " + ServerLabApi.VERSION.ToString() + " loaded. Events: " + active.ToString() + ", commands: " + m_CDSConfig.AllowCommands.ToString());
@@ -822,7 +823,13 @@ modded class MissionServer
         argument.ToLower();
         if (argument != "on" && argument != "off")
             return "Give on or off.";
-        CDSHardcore.Enabled = argument == "on";
+        CDSHardcore.SetHardcore(argument == "on");
+        return "Hardcore " + argument + " (" + CDSApplyRules().ToString() + " infected near players switched).";
+    }
+
+    // Applies the infected rules to every living infected within 1 km of a player.
+    protected int CDSApplyRules()
+    {
         array<Man> players = new array<Man>;
         GetGame().GetPlayers(players);
         int changed = 0;
@@ -839,7 +846,56 @@ modded class MissionServer
                 changed++;
             }
         }
-        return "Hardcore " + argument + " (" + changed.ToString() + " infected near players switched).";
+        return changed;
+    }
+
+    // "setting value" for every infected on the server, or "show":
+    // melee head|any, guns head|any, crawl on|off, speed free|walk|jog|sprint, climb on|off,
+    // strength 0-3, toughness 0.2-10, chase seconds (0 = no limit), reset.
+    protected string CDSZombieRules(string argument)
+    {
+        string setting, value;
+        argument.TrimInPlace();
+        if (!CDSSplit(argument, setting, value))
+            setting = argument;
+        setting.ToLower();
+        value.TrimInPlace();
+        value.ToLower();
+        if (setting == "show" || setting == "")
+            return "Infected: " + CDSHardcore.Describe() + ".";
+        if (setting == "melee" && (value == "head" || value == "any"))
+            CDSHardcore.KillMelee = value;
+        else if ((setting == "guns" || setting == "gun") && (value == "head" || value == "any"))
+            CDSHardcore.KillGun = value;
+        else if (setting == "crawl" && (value == "on" || value == "off"))
+            CDSHardcore.LegCrawl = value == "on";
+        else if (setting == "climb" && (value == "on" || value == "off"))
+            CDSHardcore.Climb = value == "on";
+        else if (setting == "speed" && (value == "free" || value == "walk" || value == "jog" || value == "sprint"))
+        {
+            TStringArray speeds = {"free", "walk", "jog", "sprint"};
+            CDSHardcore.SpeedCap = speeds.Find(value);
+        }
+        else if (setting == "strength")
+            CDSHardcore.Strength = Math.Clamp(value.ToFloat(), 0, 3);
+        else if (setting == "toughness")
+            CDSHardcore.Toughness = Math.Clamp(value.ToFloat(), 0.2, 10);
+        else if (setting == "chase")
+            CDSHardcore.ChaseTime = Math.Clamp(value.ToFloat(), 0, 600);
+        else if (setting == "reset")
+        {
+            CDSHardcore.SetHardcore(false);
+            CDSHardcore.LegCrawl = true;
+            CDSHardcore.SpeedCap = 0;
+            CDSHardcore.Climb = true;
+            CDSHardcore.Strength = 1;
+            CDSHardcore.Toughness = 1;
+            CDSHardcore.ChaseTime = 0;
+        }
+        else
+            return "Unknown. Use melee, guns, crawl, speed, climb, strength, toughness, chase, reset or show.";
+        int changed = CDSApplyRules();
+        return "Infected now: " + CDSHardcore.Describe() + " (" + changed.ToString() + " near players).";
     }
 
     // One camp piece: x to the right and z forward of the centre (metres), turned with the camp.
@@ -1250,6 +1306,8 @@ modded class MissionServer
                 result.CDSText = CDSKit(command.CDSArgument);
             else if (command.CDSCommandName == "hardcore")
                 result.CDSText = CDSHardcoreSwitch(command.CDSArgument);
+            else if (command.CDSCommandName == "zombies")
+                result.CDSText = CDSZombieRules(command.CDSArgument);
             else
                 ServerLabApi.OnCommand().Invoke(command.CDSCommandName, command.CDSArgument);
         }
