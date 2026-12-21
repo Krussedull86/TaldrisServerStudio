@@ -166,6 +166,7 @@ modded class MissionServer
         ServerLabApi.RegisterCommand("mark_clear");
         ServerLabApi.RegisterCommand("horde_marks");
         ServerLabApi.RegisterCommand("horde_speed");
+        ServerLabApi.RegisterCommand("spawn_look");
         // A command left from before the start must not run now.
         DeleteFile("$profile:CDSTelemetry/command.json");
         Print("[CDS Telemetry] ServerLab API " + ServerLabApi.VERSION.ToString() + " loaded. Events: " + active.ToString() + ", commands: " + m_CDSConfig.AllowCommands.ToString());
@@ -683,7 +684,41 @@ modded class MissionServer
         return "Route hordes now " + argument + ".";
     }
 
-    // Removes every infected that ServerLab spawned on a route.
+    // "count spread ClassName PlayerName": that many where the player looks, spread over a circle of
+    // that many metres. Removed again by horde_clear.
+    protected string CDSSpawnLook(string argument)
+    {
+        string first, rest, second, more, type, wanted;
+        if (!CDSSplit(argument, first, rest) || !CDSSplit(rest, second, more) || !CDSSplit(more, type, wanted))
+            return "Give a count, a spread in metres, a class name and a player name.";
+        if (!GetGame().ConfigIsExisting("CfgVehicles " + type))
+            return "No item called " + type + ".";
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        vector hit, normal;
+        if (!CDSLookPoint(player, hit, normal))
+            return "Nothing in sight within 500 m. Look a little down at the ground.";
+        int count = Math.Clamp(first.ToInt(), 1, 50);
+        float spread = Math.Clamp(second.ToFloat(), 0, 50);
+        int made = 0;
+        for (int i = 0; i < count; i++)
+        {
+            float angle = Math.RandomFloat(0, Math.PI2);
+            float distance = Math.RandomFloat(0, spread);
+            Object thing = CDSPlace(type, hit + Vector(Math.Cos(angle) * distance, 0, Math.Sin(angle) * distance));
+            if (!thing)
+                continue;
+            m_CDSHorde.Insert(thing);
+            made++;
+        }
+        float away = vector.Distance(player.GetPosition(), hit);
+        string text = made.ToString() + " " + type + " placed " + Math.Round(away).ToString() + " m away";
+        text += ", within " + Math.Round(spread).ToString() + " m.";
+        return text;
+    }
+
+    // Removes everything ServerLab spawned on a route or with spawn_look.
     protected string CDSHordeClear()
     {
         int removed = 0;
@@ -697,7 +732,7 @@ modded class MissionServer
         }
         m_CDSHorde.Clear();
         m_CDSWalkers.Clear();
-        return removed.ToString() + " infected removed.";
+        return removed.ToString() + " spawned removed.";
     }
 
     // "PlayerName": every infected still walking a route gets a new route to where the player looks.
@@ -717,7 +752,11 @@ modded class MissionServer
             array<vector> points = new array<vector>;
             points.Insert(walker.CDSZombie.GetPosition());
             points.Insert(hit);
-            walker.CDSPoints = CDSPath(points);
+            // A road horde keeps following the road to the new goal; others get a navmesh route.
+            if (walker.CDSRoad)
+                walker.CDSPoints = points;
+            else
+                walker.CDSPoints = CDSPath(points);
             walker.CDSNext = 1;
             walker.CDSStuck = 0;
             moved++;
@@ -928,6 +967,8 @@ modded class MissionServer
                 result.CDSText = CDSHordeMarks(command.CDSArgument);
             else if (command.CDSCommandName == "horde_speed")
                 result.CDSText = CDSHordeSpeed(command.CDSArgument);
+            else if (command.CDSCommandName == "spawn_look")
+                result.CDSText = CDSSpawnLook(command.CDSArgument);
             else
                 ServerLabApi.OnCommand().Invoke(command.CDSCommandName, command.CDSArgument);
         }
