@@ -131,6 +131,10 @@ modded class MissionServer
         ServerLabApi.RegisterCommand("fog");
         ServerLabApi.RegisterCommand("time");
         ServerLabApi.RegisterCommand("spawn");
+        ServerLabApi.RegisterCommand("rain");
+        ServerLabApi.RegisterCommand("teleport");
+        ServerLabApi.RegisterCommand("horde");
+        ServerLabApi.RegisterCommand("heal");
         // A command left from before the start must not run now.
         DeleteFile("$profile:CDSTelemetry/command.json");
         Print("[CDS Telemetry] ServerLab API " + ServerLabApi.VERSION.ToString() + " loaded. Events: " + active.ToString() + ", commands: " + m_CDSConfig.AllowCommands.ToString());
@@ -169,40 +173,134 @@ modded class MissionServer
     }
 
     // Argument: "ClassName PlayerName". The item is placed on the ground two metres in front of that player.
-    protected string CDSSpawn(string argument)
+    // The one online player whose name contains the text (case ignored); an exact name wins.
+    protected Man CDSFindPlayer(string wanted)
     {
-        argument.TrimInPlace();
-        int gap = argument.IndexOf(" ");
-        if (gap < 1)
-            return "Give a class name and a player name.";
-        string type = argument.Substring(0, gap);
-        string wanted = argument.Substring(gap + 1, argument.Length() - gap - 1);
         wanted.TrimInPlace();
         wanted.ToLower();
-        if (!GetGame().ConfigIsExisting("CfgVehicles " + type))
-            return "No item called " + type + ".";
+        if (wanted == "")
+            return null;
         array<Man> players = new array<Man>;
         GetGame().GetPlayers(players);
+        Man found;
+        int matches = 0;
         foreach (Man man : players)
         {
             if (!man || !man.GetIdentity())
                 continue;
             string name = man.GetIdentity().GetName();
             name.ToLower();
-            if (name.IndexOf(wanted) < 0)
-                continue;
-            vector spot = man.GetPosition() + man.GetDirection() * 2;
-            spot[1] = GetGame().SurfaceY(spot[0], spot[2]);
-            // Infected and animals need their AI started, or they only stand there.
-            int flags = ECE_PLACE_ON_SURFACE;
-            if (GetGame().IsKindOf(type, "DZ_LightAI"))
-                flags = ECE_PLACE_ON_SURFACE | ECE_INITAI | ECE_EQUIP_ATTACHMENTS;
-            Object made = GetGame().CreateObjectEx(type, spot, flags);
-            if (!made)
-                return "The game could not create " + type + ".";
-            return type + " placed by " + man.GetIdentity().GetName() + ".";
+            if (name == wanted)
+                return man;
+            if (name.IndexOf(wanted) >= 0)
+            {
+                found = man;
+                matches++;
+            }
         }
-        return "No player named " + wanted + " on the server.";
+        if (matches == 1)
+            return found;
+        return null;
+    }
+
+    // Splits "first rest": the first word and everything after it.
+    protected bool CDSSplit(string argument, out string first, out string rest)
+    {
+        argument.TrimInPlace();
+        int gap = argument.IndexOf(" ");
+        if (gap < 1)
+            return false;
+        first = argument.Substring(0, gap);
+        rest = argument.Substring(gap + 1, argument.Length() - gap - 1);
+        rest.TrimInPlace();
+        return rest != "";
+    }
+
+    protected Object CDSPlace(string type, vector spot)
+    {
+        spot[1] = GetGame().SurfaceY(spot[0], spot[2]);
+        // Infected and animals need their AI started, or they only stand there.
+        int flags = ECE_PLACE_ON_SURFACE;
+        if (GetGame().IsKindOf(type, "DZ_LightAI"))
+            flags = ECE_PLACE_ON_SURFACE | ECE_INITAI | ECE_EQUIP_ATTACHMENTS;
+        return GetGame().CreateObjectEx(type, spot, flags);
+    }
+
+    // "ClassName PlayerName": one item two metres in front of the player.
+    protected string CDSSpawn(string argument)
+    {
+        string type, wanted;
+        if (!CDSSplit(argument, type, wanted))
+            return "Give a class name and a player name.";
+        if (!GetGame().ConfigIsExisting("CfgVehicles " + type))
+            return "No item called " + type + ".";
+        Man man = CDSFindPlayer(wanted);
+        if (!man)
+            return "No single player named " + wanted + " on the server.";
+        if (!CDSPlace(type, man.GetPosition() + man.GetDirection() * 2))
+            return "The game could not create " + type + ".";
+        return type + " placed by " + man.GetIdentity().GetName() + ".";
+    }
+
+    // "count PlayerName": infected in a ring 20-40 m around the player.
+    protected string CDSHorde(string argument)
+    {
+        string first, wanted;
+        if (!CDSSplit(argument, first, wanted))
+            return "Give a count and a player name.";
+        int count = Math.Clamp(first.ToInt(), 1, 30);
+        Man man = CDSFindPlayer(wanted);
+        if (!man)
+            return "No single player named " + wanted + " on the server.";
+        TStringArray kinds = {"ZmbM_CitizenASkinny_Brown", "ZmbM_HermitSkinny_Beige", "ZmbF_CitizenANormal_Blue", "ZmbM_FarmerFat_Green", "ZmbF_JournalistNormal_White", "ZmbM_SoldierNormal"};
+        vector centre = man.GetPosition();
+        int made = 0;
+        for (int i = 0; i < count; i++)
+        {
+            float angle = Math.RandomFloat(0, Math.PI2);
+            float distance = Math.RandomFloat(20, 40);
+            vector spot = centre + Vector(Math.Cos(angle) * distance, 0, Math.Sin(angle) * distance);
+            if (CDSPlace(kinds.GetRandomElement(), spot))
+                made++;
+        }
+        return made.ToString() + " infected around " + man.GetIdentity().GetName() + ".";
+    }
+
+    // "x z PlayerName": moves the player to that spot on the ground.
+    protected string CDSTeleport(string argument)
+    {
+        string first, rest, second, wanted;
+        if (!CDSSplit(argument, first, rest) || !CDSSplit(rest, second, wanted))
+            return "Give x, z and a player name.";
+        float x = first.ToFloat();
+        float z = second.ToFloat();
+        float size = GetGame().GetWorld().GetWorldSize();
+        if (x <= 0 || z <= 0 || x >= size || z >= size)
+            return "That spot is outside the map.";
+        Man man = CDSFindPlayer(wanted);
+        if (!man)
+            return "No single player named " + wanted + " on the server.";
+        PlayerBase player = PlayerBase.Cast(man);
+        if (player && player.GetParent())
+            return man.GetIdentity().GetName() + " is in a vehicle; ask them to get out first.";
+        man.SetPosition(Vector(x, GetGame().SurfaceY(x, z), z));
+        return man.GetIdentity().GetName() + " moved to " + Math.Round(x).ToString() + ", " + Math.Round(z).ToString() + ".";
+    }
+
+    // "PlayerName": full health, blood, food and water, no bleeding.
+    protected string CDSHeal(string wanted)
+    {
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        player.SetHealthMax("", "Health");
+        player.SetHealthMax("", "Blood");
+        player.SetHealthMax("", "Shock");
+        player.GetStatEnergy().Set(player.GetStatEnergy().GetMax());
+        player.GetStatWater().Set(player.GetStatWater().GetMax());
+        if (player.GetBleedingManagerServer())
+            player.GetBleedingManagerServer().RemoveAllSources();
+        return player.GetIdentity().GetName() + " healed.";
     }
 
     protected void CDSReadCommand()
@@ -250,6 +348,17 @@ modded class MissionServer
             }
             else if (command.CDSCommandName == "spawn")
                 result.CDSText = CDSSpawn(command.CDSArgument);
+            else if (command.CDSCommandName == "rain")
+            {
+                GetGame().GetWeather().GetRain().Set(value, 60, 600);
+                result.CDSText = "Rain changes to " + value.ToString() + " within a minute (needs enough overcast).";
+            }
+            else if (command.CDSCommandName == "teleport")
+                result.CDSText = CDSTeleport(command.CDSArgument);
+            else if (command.CDSCommandName == "horde")
+                result.CDSText = CDSHorde(command.CDSArgument);
+            else if (command.CDSCommandName == "heal")
+                result.CDSText = CDSHeal(command.CDSArgument);
             else
                 ServerLabApi.OnCommand().Invoke(command.CDSCommandName, command.CDSArgument);
         }
