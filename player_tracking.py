@@ -63,6 +63,16 @@ def prune(db, key, cutoff):
     db.execute('DELETE FROM actions WHERE profile=? AND ts<?', (key, cutoff))
 
 
+def online(rows, sample):
+    """RCon's player rows with where each one is and their health, when the server mod knows the name."""
+    live = {x['name']: x for x in now_online(sample)} if sample else {}
+    result = []
+    for row in rows:
+        seen = live.get(row['name'])
+        result.append(dict(row, where=seen['where'] if seen else '', health=seen['health'] if seen else None))
+    return result
+
+
 def place(x, z):
     """Kilometres from the south-west corner of the map, as on map sites such as iZurvive."""
     return f'{x / 1000:.1f} km east, {z / 1000:.1f} km north'

@@ -77,6 +77,15 @@ class Tracking(unittest.TestCase):
         self.assertEqual(players[0]['guid'], player_book.guid(STEAM))
         self.assertIn('4.5 km east', players[0]['where'])
 
+    def test_online_list_adds_place_and_health_when_the_mod_knows_the_player(self):
+        rows = player_book.parse_players(
+            '0   1.2.3.4:2302  40   ' + 'a' * 32 + '(OK)  K\n1   5.6.7.8:2302  60   ' + 'b' * 32 + '(?)  Other'
+        )
+        online = player_tracking.online(rows, dict(players=[dict(name='K', x=4500, z=9100, health=88.4, ping=30)]))
+        self.assertEqual([(r['slot'], r['name'], r['health']) for r in online], [(0, 'K', 88), (1, 'Other', None)])
+        self.assertIn('4.5 km east', online[0]['where'])
+        self.assertEqual(player_tracking.online(rows, None)[0]['where'], '')
+
     def test_old_positions_and_actions_are_pruned(self):
         self.walk(1000, 3)
         with self.store.lock, self.store.db() as db:

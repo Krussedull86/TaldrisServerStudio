@@ -469,6 +469,7 @@ class HostEngine:
             'mod_command',
             'assistant_admin',
             'players_search',
+            'players_online',
             'player_detail',
             'ban_list',
             'ban_add',
@@ -685,6 +686,14 @@ class HostEngine:
                 p.pop('shutdown_request', None)
                 self.manager.save()
                 return 'Countdown cancelled.'
+        if action == 'players_online':
+            import player_tracking
+            from player_book import parse_players
+
+            if not self.manager.running(p):
+                return []
+            sample = self.analytics.status(p).get('sample')
+            return player_tracking.online(parse_players(self.rcon(p, 'players')), sample)
         if action == 'players_search':
             return self.players.search(params.get('text', ''))
         if action == 'player_detail':
