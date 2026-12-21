@@ -3,6 +3,7 @@
 import time
 from pathlib import Path
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -79,6 +80,29 @@ class PlayersPage(QScrollArea):
         )
         layout.addWidget(box)
 
+        box, c = card(
+            'Online now',
+            'Everyone on this server right now, from RCon. Where they are and their health come from the ServerLab '
+            'server mod when it is installed. Refreshes every 15 seconds while this page is open.',
+        )
+        self.online = table(['#', 'Name', 'Ping', 'Where', 'Health', 'IP', 'GUID'])
+        self.online_rows = []
+        c.addWidget(self.online)
+        self.online_note = label('', 'muted')
+        c.addWidget(self.online_note)
+        c.addLayout(
+            self.buttons(
+                ('Refresh', self.refresh_online),
+                ('Kick…', self.kick_online),
+                ('Ban…', self.ban_online),
+                ('Show in player log', self.show_online_in_log),
+            )
+        )
+        layout.addWidget(box)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(15000)
+
         box, c = card('Players', 'Search by name, BattlEye GUID, Steam ID (17 digits) or IP address.')
         row = QHBoxLayout()
         self.query = QLineEdit()
@@ -145,12 +169,92 @@ class PlayersPage(QScrollArea):
             description='Players & bans',
         )
 
+    # ------------------------------------------------------------ online now
+
+    def tick(self):
+        if self.isVisible() and not getattr(self, 'busy_online', False):
+            self.refresh_online()
+
+    def refresh_online(self):
+        self.busy_online = True
+
+        studio = self.studio
+        p = studio.p
+
+        def fetch():
+            # A refresh that fails (RCon down, server starting) shows as a line, never as a dialog.
+            try:
+                return studio.manager.wait_job(studio.manager.enqueue('players_online', p, {}), timeout=30)
+            except Exception as error:
+                return dict(error=str(error))
+
+        def done(rows):
+            self.busy_online = False
+            if isinstance(rows, dict):
+                self.online_note.setText('Could not read players: ' + rows['error'])
+            else:
+                self.show_online(rows)
+
+        studio.run_task(fetch, done, description='Players online')
+
+    def show_online(self, rows):
+        self.online_rows = rows or []
+        fill(
+            self.online,
+            [
+                (
+                    r['slot'],
+                    r['name'],
+                    r['ping'],
+                    r['where'],
+                    '' if r['health'] is None else r['health'],
+                    r['ip'],
+                    r['guid'],
+                )
+                for r in self.online_rows
+            ],
+        )
+        count = len(self.online_rows)
+        self.online_note.setText(
+            f'{count} player{"" if count == 1 else "s"} online, {time.strftime("%H:%M:%S")}.'
+            if count or self.studio.manager.running(self.studio.p)
+            else 'The server is not running.'
+        )
+
+    def selected_online(self):
+        row = self.online.currentRow()
+        if not 0 <= row < len(self.online_rows):
+            raise ValueError('Choose a player in Online now first.')
+        return self.online_rows[row]
+
+    def kick_online(self):
+        r = self.selected_online()
+        reason, ok = QInputDialog.getText(
+            self, 'Kick ' + r['name'], 'Reason (the player sees it):', text='Kicked by admin'
+        )
+        if ok:
+            self.job('kick', {'player': r['slot'], 'reason': reason or 'Kicked by admin'}, self.after_online)
+
+    def ban_online(self):
+        r = self.selected_online()
+        self.add_ban(r['guid'], r['name'])
+
+    def show_online_in_log(self):
+        r = self.selected_online()
+        self.query.setText(r['guid'])
+        self.search()
+
+    def after_online(self, text):
+        self.result.setText(str(text))
+        self.refresh_online()
+
     def load(self):
         self.enabled.blockSignals(True)
         self.enabled.setChecked(bool(self.studio.p.get('player_log')))
         self.enabled.blockSignals(False)
         self.search()
         self.refresh_bans()
+        self.refresh_online()
 
     def save_enabled(self, on):
         self.studio.p['player_log'] = bool(on)
