@@ -208,6 +208,7 @@ modded class MissionServer
         ServerLabApi.RegisterCommand("ai_rule");
         ServerLabApi.RegisterCommand("nudge");
         ServerLabApi.RegisterCommand("godmode");
+        ServerLabApi.RegisterCommand("convoy");
         // A command left from before the start must not run now.
         DeleteFile("$profile:CDSTelemetry/command.json");
         Print("[CDS Telemetry] ServerLab API " + ServerLabApi.VERSION.ToString() + " loaded. Events: " + active.ToString() + ", commands: " + m_CDSConfig.AllowCommands.ToString());
@@ -1318,11 +1319,63 @@ modded class MissionServer
         if (!thing)
             return null;
         thing.SetOrientation(Vector(yaw + turn, 0, 0));
+        if (solid)
+            CDSSitOnGround(thing, type.IndexOf("Wall") >= 0);
         TentBase tent = TentBase.Cast(thing);
         if (tent)
             tent.Pitch(true);
         m_CDSHorde.Insert(thing);
         return thing;
+    }
+
+    // Buildings have their origin in the middle of the model, and the ground slopes. Put the
+    // bottom of the model on the highest ground under its four corners so nothing is buried;
+    // walls take the lowest corner instead so no gap shows under them.
+    protected void CDSSitOnGround(Object thing, bool lowest)
+    {
+        vector box[2];
+        thing.ClippingInfo(box);
+        float pick = -100000;
+        if (lowest)
+            pick = 100000;
+        for (int c = 0; c < 4; c++)
+        {
+            float cx = box[0][0];
+            if (c == 1 || c == 2)
+                cx = box[1][0];
+            float cz = box[0][2];
+            if (c >= 2)
+                cz = box[1][2];
+            vector corner = thing.ModelToWorld(Vector(cx, 0, cz));
+            float ground = GetGame().SurfaceY(corner[0], corner[2]);
+            if (lowest && ground < pick)
+                pick = ground;
+            if (!lowest && ground > pick)
+                pick = ground;
+        }
+        vector at = thing.GetPosition();
+        at[1] = pick - box[0][1];
+        thing.SetPosition(at);
+    }
+
+    // Sends a Moving AI Convoy on one of its routes (empty = a random enabled route) while the
+    // server runs. The optional CDSConvoyBridge mod makes the call, so this mod never needs the
+    // convoy mod itself.
+    protected string CDSConvoy(string route)
+    {
+        route.TrimInPlace();
+        typename bridgeType = String("CDSConvoyBridge").ToType();
+        if (!bridgeType)
+            return "The convoy bridge is not loaded. Add @CDSConvoyBridge and Moving AI Convoy to the server.";
+        Class bridge = bridgeType.Spawn();
+        bool started;
+        GetGame().GameScript.CallFunction(bridge, "CDSGo", started, route);
+        string name = route;
+        if (name == "")
+            name = "a random route";
+        if (started)
+            return "Convoy started on " + name + ".";
+        return "No convoy started on " + name + ". The route name may be wrong, it may already run, or all convoy slots are busy.";
     }
 
     protected void CDSFill(Object holder, TStringArray items)
@@ -1769,6 +1822,8 @@ modded class MissionServer
                 result.CDSText = CDSNudge(command.CDSArgument);
             else if (command.CDSCommandName == "godmode")
                 result.CDSText = CDSGodmode(command.CDSArgument);
+            else if (command.CDSCommandName == "convoy")
+                result.CDSText = CDSConvoy(command.CDSArgument);
             else
                 ServerLabApi.OnCommand().Invoke(command.CDSCommandName, command.CDSArgument);
         }
