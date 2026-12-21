@@ -171,6 +171,7 @@ modded class MissionServer
         ServerLabApi.RegisterCommand("camp");
         ServerLabApi.RegisterCommand("give");
         ServerLabApi.RegisterCommand("kit");
+        ServerLabApi.RegisterCommand("hardcore");
         // A command left from before the start must not run now.
         DeleteFile("$profile:CDSTelemetry/command.json");
         Print("[CDS Telemetry] ServerLab API " + ServerLabApi.VERSION.ToString() + " loaded. Events: " + active.ToString() + ", commands: " + m_CDSConfig.AllowCommands.ToString());
@@ -813,6 +814,34 @@ modded class MissionServer
         return text;
     }
 
+    // "on" or "off": only head shots kill infected, leg hits make them crawl.
+    // New infected follow the switch; those already within 1 km of a player are switched now.
+    protected string CDSHardcoreSwitch(string argument)
+    {
+        argument.TrimInPlace();
+        argument.ToLower();
+        if (argument != "on" && argument != "off")
+            return "Give on or off.";
+        CDSHardcore.Enabled = argument == "on";
+        array<Man> players = new array<Man>;
+        GetGame().GetPlayers(players);
+        int changed = 0;
+        foreach (Man man : players)
+        {
+            array<Object> near = new array<Object>;
+            GetGame().GetObjectsAtPosition(man.GetPosition(), 1000, near, null);
+            foreach (Object thing : near)
+            {
+                ZombieBase zombie = ZombieBase.Cast(thing);
+                if (!zombie || !zombie.IsAlive())
+                    continue;
+                CDSHardcore.Apply(zombie);
+                changed++;
+            }
+        }
+        return "Hardcore " + argument + " (" + changed.ToString() + " infected near players switched).";
+    }
+
     // One camp piece: x to the right and z forward of the centre (metres), turned with the camp.
     protected Object CDSPiece(string type, vector centre, float yaw, float x, float z, float turn)
     {
@@ -1219,6 +1248,8 @@ modded class MissionServer
                 result.CDSText = CDSGive(command.CDSArgument);
             else if (command.CDSCommandName == "kit")
                 result.CDSText = CDSKit(command.CDSArgument);
+            else if (command.CDSCommandName == "hardcore")
+                result.CDSText = CDSHardcoreSwitch(command.CDSArgument);
             else
                 ServerLabApi.OnCommand().Invoke(command.CDSCommandName, command.CDSArgument);
         }
