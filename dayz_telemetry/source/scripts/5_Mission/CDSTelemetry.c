@@ -193,7 +193,11 @@ modded class MissionServer
                 continue;
             vector spot = man.GetPosition() + man.GetDirection() * 2;
             spot[1] = GetGame().SurfaceY(spot[0], spot[2]);
-            Object made = GetGame().CreateObjectEx(type, spot, ECE_PLACE_ON_SURFACE);
+            // Infected and animals need their AI started, or they only stand there.
+            int flags = ECE_PLACE_ON_SURFACE;
+            if (GetGame().IsKindOf(type, "DZ_LightAI"))
+                flags = ECE_PLACE_ON_SURFACE | ECE_INITAI | ECE_EQUIP_ATTACHMENTS;
+            Object made = GetGame().CreateObjectEx(type, spot, flags);
             if (!made)
                 return "The game could not create " + type + ".";
             return type + " placed by " + man.GetIdentity().GetName() + ".";
