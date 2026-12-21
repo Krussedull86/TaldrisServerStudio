@@ -9,6 +9,8 @@ class ServerLabEvent
     float CDSZ;
     string CDSText;
     float CDSAmount;
+    string CDSActor;
+    string CDSActorId;
 };
 class ServerLabMetric
 {
@@ -30,6 +32,8 @@ class ServerLabApi
     protected static const int MAX_METRICS = 100;
     protected static const int MAX_COMMANDS = 50;
     protected static bool s_Active = false;
+    protected static bool s_Names = false;
+    protected static bool s_Ids = false;
     protected static int s_Dropped = 0;
     protected static ref array<ref ServerLabEvent> s_Events = new array<ref ServerLabEvent>;
     protected static ref map<string, ref ServerLabMetric> s_Metrics = new map<string, ref ServerLabMetric>;
@@ -47,6 +51,26 @@ class ServerLabApi
     static void SetActive(bool active)
     {
         s_Active = active;
+    }
+
+    // Whether events may carry who did them: the name and the Steam ID, each only when the owner turned it on.
+    static void SetPrivacy(bool names, bool ids)
+    {
+        s_Names = names;
+        s_Ids = ids;
+    }
+
+    // Something a player did. Who it was is only recorded as far as the owner allowed.
+    static void PlayerEvent(string source, string type, Man player, vector position, string text = "", float amount = 1)
+    {
+        Event(source, type, position, text, amount);
+        if (!s_Active || s_Events.Count() == 0 || !player || !player.GetIdentity())
+            return;
+        ServerLabEvent entry = s_Events[s_Events.Count() - 1];
+        if (s_Names)
+            entry.CDSActor = Short(player.GetIdentity().GetName(), 64);
+        if (s_Ids)
+            entry.CDSActorId = player.GetIdentity().GetPlainId();
     }
 
     // Something that happened at a place. Use lower case letters, digits and _ in type.

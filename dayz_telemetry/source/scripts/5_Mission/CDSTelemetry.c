@@ -6,6 +6,7 @@ class CDSModConfig
     int IntervalSeconds = 5;
     bool CollectPlayers = true;
     bool CollectNames = false;
+    bool CollectIds = false;
     bool ScanLoot = false;
     int LootRadius = 75;
     bool CollectEvents = true;
@@ -39,6 +40,7 @@ class CDSPlayerSample
 {
     int CDSSlot;
     string CDSName;
+    string CDSId;
     float CDSX;
     float CDSZ;
     float CDSHealth;
@@ -123,9 +125,12 @@ modded class MissionServer
         m_CDSSession = Math.RandomInt(1, 2000000000).ToString();
         bool active = m_CDSConfig.Enabled && m_CDSConfig.CollectEvents;
         ServerLabApi.SetActive(active);
+        ServerLabApi.SetPrivacy(m_CDSConfig.CollectNames, m_CDSConfig.CollectIds);
         ServerLabApi.RegisterCommand("ping");
         ServerLabApi.RegisterCommand("overcast");
         ServerLabApi.RegisterCommand("fog");
+        ServerLabApi.RegisterCommand("time");
+        ServerLabApi.RegisterCommand("spawn");
         // A command left from before the start must not run now.
         DeleteFile("$profile:CDSTelemetry/command.json");
         Print("[CDS Telemetry] ServerLab API " + ServerLabApi.VERSION.ToString() + " loaded. Events: " + active.ToString() + ", commands: " + m_CDSConfig.AllowCommands.ToString());
@@ -163,6 +168,43 @@ modded class MissionServer
             Print("[CDS Telemetry] Event write failed: " + error);
     }
 
+    // Argument: "ClassName PlayerName". The item is placed on the ground two metres in front of that player.
+    protected string CDSSpawn(string argument)
+    {
+        argument.TrimInPlace();
+        int gap = argument.IndexOf(" ");
+        if (gap < 1)
+            return "Give a class name and a player name.";
+        string type = argument.Substring(0, gap);
+        string wanted = argument.Substring(gap + 1, argument.Length() - gap - 1);
+        wanted.TrimInPlace();
+        wanted.ToLower();
+        if (!GetGame().ConfigIsExisting("CfgVehicles " + type))
+            return "No item called " + type + ".";
+        array<Man> players = new array<Man>;
+        GetGame().GetPlayers(players);
+        foreach (Man man : players)
+        {
+            if (!man || !man.GetIdentity())
+                continue;
+            string name = man.GetIdentity().GetName();
+            name.ToLower();
+            if (name.IndexOf(wanted) < 0)
+                continue;
+            vector spot = man.GetPosition() + man.GetDirection() * 2;
+            spot[1] = GetGame().SurfaceY(spot[0], spot[2]);
+            // Infected and animals need their AI started, or they only stand there.
+            int flags = ECE_PLACE_ON_SURFACE;
+            if (GetGame().IsKindOf(type, "DZ_LightAI"))
+                flags = ECE_PLACE_ON_SURFACE | ECE_INITAI | ECE_EQUIP_ATTACHMENTS;
+            Object made = GetGame().CreateObjectEx(type, spot, flags);
+            if (!made)
+                return "The game could not create " + type + ".";
+            return type + " placed by " + man.GetIdentity().GetName() + ".";
+        }
+        return "No player named " + wanted + " on the server.";
+    }
+
     protected void CDSReadCommand()
     {
         string file = "$profile:CDSTelemetry/command.json";
@@ -197,6 +239,17 @@ modded class MissionServer
                 GetGame().GetWeather().GetFog().Set(value, 60, 600);
                 result.CDSText = "Fog changes to " + value.ToString() + " within a minute.";
             }
+            else if (command.CDSCommandName == "time")
+            {
+                // Argument: hour of day 0-23, the date stays.
+                int hour = Math.Clamp(command.CDSArgument.ToInt(), 0, 23);
+                int year, month, day, oldHour, minute;
+                GetGame().GetWorld().GetDate(year, month, day, oldHour, minute);
+                GetGame().GetWorld().SetDate(year, month, day, hour, 0);
+                result.CDSText = "Time set to " + hour.ToString() + ":00.";
+            }
+            else if (command.CDSCommandName == "spawn")
+                result.CDSText = CDSSpawn(command.CDSArgument);
             else
                 ServerLabApi.OnCommand().Invoke(command.CDSCommandName, command.CDSArgument);
         }
@@ -289,6 +342,8 @@ modded class MissionServer
                 point.CDSName = "";
                 if (m_CDSConfig.CollectNames)
                     point.CDSName = player.GetIdentity().GetName();
+                if (m_CDSConfig.CollectIds)
+                    point.CDSId = player.GetIdentity().GetPlainId();
                 point.CDSHealth = player.GetHealth("", "Health");
                 point.CDSPing = player.GetIdentity().GetPingAvg();
                 sample.CDSPlayers.Insert(point);

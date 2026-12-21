@@ -1649,6 +1649,12 @@ class HostEngine:
                     self.log(p['name'] + ': crash recovery in 30 seconds.')
                 else:
                     self.log(p['name'] + ': crash recovery blocked after 3 attempts in 15 minutes.')
+            elif p.get('desired_running'):
+                # Closed outside ServerLab (window closed, Task Manager) or crashed with recovery off: it stays off,
+                # and is not started again the next time the background agent starts (update or reboot).
+                p['desired_running'] = False
+                self.manager.save()
+                self.log(p['name'] + ': server stopped outside ServerLab. It will not be started again automatically.')
         if now >= self.bans_due:
             self.bans_due = now + 300
             self.players.prune(now)

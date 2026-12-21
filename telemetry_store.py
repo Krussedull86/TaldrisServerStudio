@@ -18,6 +18,7 @@ DEFAULTS = dict(
     interval=5,
     collect_players=True,
     collect_names=False,
+    collect_ids=False,
     scan_loot=False,
     loot_radius=75,
     retention_days=7,
@@ -35,7 +36,15 @@ def settings(profile):
     if not isinstance(raw, dict) or set(raw) - set(DEFAULTS):
         raise ValueError('Invalid telemetry settings.')
     s = {**DEFAULTS, **raw}
-    for key in ('enabled', 'collect_players', 'collect_names', 'scan_loot', 'collect_events', 'allow_commands'):
+    for key in (
+        'enabled',
+        'collect_players',
+        'collect_names',
+        'collect_ids',
+        'scan_loot',
+        'collect_events',
+        'allow_commands',
+    ):
         if type(s[key]) is not bool:
             raise ValueError(key + ' must be on/off.')
     for key, lo, hi in [('interval', 2, 60), ('loot_radius', 25, 200), ('retention_days', 1, 30), ('low_fps', 1, 200)]:
@@ -82,6 +91,7 @@ def install(profile):
         IntervalSeconds=s['interval'],
         CollectPlayers=s['collect_players'],
         CollectNames=s['collect_names'],
+        CollectIds=s['collect_ids'],
         ScanLoot=s['scan_loot'],
         LootRadius=s['loot_radius'],
         CollectEvents=s['collect_events'],
@@ -130,6 +140,9 @@ class TelemetryStore:
             CREATE INDEX IF NOT EXISTS heat_lookup ON heat(profile,ts);
             CREATE INDEX IF NOT EXISTS metrics_lookup ON metrics(profile,ts);''')
             db.executescript(mod_bridge.SCHEMA)
+            import player_tracking
+
+            db.executescript(player_tracking.SCHEMA)
             if 'engine' not in {r[1] for r in db.execute('PRAGMA table_info(metrics)')}:
                 db.execute('ALTER TABLE metrics ADD COLUMN engine REAL')
 
@@ -262,6 +275,9 @@ class TelemetryStore:
                     z=number(v['Z'], 0, size),
                     health=number(v.get('Health', 0), 0, 100),
                     ping=int(number(v.get('Ping', 0), 0, 60000)),
+                    id=str(v.get('Id', ''))
+                    if settings(p)['collect_ids'] and re.fullmatch(r'7656119\d{10}', str(v.get('Id', '')))
+                    else '',
                 )
             )
         points = []
@@ -340,6 +356,10 @@ class TelemetryStore:
                     data.get('engine_fps') if data else None,
                 ),
             )
+            if data:
+                import player_tracking
+
+                player_tracking.record(db, key, now, data['players'])
             if now >= self.prune_global:
                 db.execute('DELETE FROM metrics WHERE ts<?', (now - 30 * 86400,))
                 db.execute('DELETE FROM heat WHERE ts<?', (now - 30 * 86400,))
@@ -350,6 +370,9 @@ class TelemetryStore:
                 db.execute('DELETE FROM metrics WHERE profile=? AND ts<?', (key, cutoff))
                 db.execute('DELETE FROM heat WHERE profile=? AND ts<?', (key, cutoff))
                 mod_bridge.prune(db, key, cutoff)
+                import player_tracking
+
+                player_tracking.prune(db, key, cutoff)
                 self.prune_due[key] = now + 300
 
     def status(self, p, now=None):

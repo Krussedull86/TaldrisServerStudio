@@ -345,8 +345,10 @@ class AnalyticsPage(QWidget):
         form.addRow('Telemetry', self.enabled)
         self.collect = QCheckBox('Collect live positions and occupancy heatmap')
         form.addRow('Player positions', self.collect)
-        self.names = QCheckBox('Include player display names (no Steam IDs)')
+        self.names = QCheckBox('Include player display names')
         form.addRow('Player names', self.names)
+        self.ids = QCheckBox('Include Steam IDs, so admins can follow a player and see what they did')
+        form.addRow('Player IDs', self.ids)
         self.scan = QCheckBox('Sample one player area every 15 seconds')
         form.addRow('Ground loot / nearby infected / vehicles', self.scan)
         self.events = QCheckBox('Collect deaths, shots, base building and events from other mods')
@@ -395,6 +397,7 @@ class AnalyticsPage(QWidget):
         self.enabled.setChecked(s['enabled'])
         self.collect.setChecked(s['collect_players'])
         self.names.setChecked(s['collect_names'])
+        self.ids.setChecked(s['collect_ids'])
         self.scan.setChecked(s['scan_loot'])
         self.events.setChecked(s['collect_events'])
         self.commands.setChecked(s['allow_commands'])
@@ -413,6 +416,7 @@ class AnalyticsPage(QWidget):
             interval=self.interval.value(),
             collect_players=self.collect.isChecked(),
             collect_names=self.names.isChecked(),
+            collect_ids=self.ids.isChecked(),
             scan_loot=self.scan.isChecked(),
             collect_events=self.events.isChecked(),
             allow_commands=self.commands.isChecked(),

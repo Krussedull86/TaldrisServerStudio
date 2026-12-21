@@ -21,8 +21,8 @@ from host_security import atomic_private, protect_file
 
 DEFAULTS = dict(enabled=False, port=8788, public_url='', auto_firewall=True)
 # 'monitor' adds logs, mods and crash files for an AI assistant. It may add 'control' (start, stop, restart),
-# never 'message': an assistant does not speak to players.
-SCOPES = {'read', 'control', 'message', 'monitor'}
+# never 'message': an assistant does not speak to players. 'players' adds where players are and what they did.
+SCOPES = {'read', 'control', 'message', 'monitor', 'players'}
 ACTIONS = {'start': 'control', 'stop': 'control', 'restart': 'control', 'cancel_restart': 'control', 'say': 'message'}
 
 
@@ -304,7 +304,9 @@ class Gateway:
                 raise ValueError('Choose one or more valid servers.')
             if not isinstance(scopes, list) or not set(scopes) <= SCOPES or 'read' not in scopes:
                 raise ValueError('Read access is required; supported permissions: read, control, message.')
-            if 'monitor' in scopes and set(scopes) not in ({'read', 'monitor'}, {'read', 'monitor', 'control'}):
+            if 'players' in scopes and 'monitor' not in scopes:
+                raise ValueError('Player positions and actions are only for an AI assistant.')
+            if 'monitor' in scopes and not set(scopes) - {'players'} <= {'read', 'monitor', 'control'}:
                 raise ValueError('An AI assistant can read, and optionally start, stop and restart. Nothing else.')
             if len(self.data['devices']) >= 50:
                 raise ValueError('Remove an old paired device first (maximum 50).')
@@ -412,9 +414,44 @@ class Gateway:
                     return result
                 result = read_log(p, body.get('kind'), body.get('lines', 100), body.get('search', ''))
                 return {**result, 'text': self.engine.redact(result['text'])}
+            if method in ('players_now', 'player_trail', 'player_activity', 'player_record'):
+                if 'players' not in device['scopes']:
+                    raise PermissionError('This assistant may not see players. Create an invitation that allows it.')
+                return self.players(p, method, body)
             if method == 'action':
                 return self.action(device, p, body)
             raise ValueError('Unknown mobile method.')
+
+    def players(self, p, method, body):
+        import player_tracking
+
+        minutes = body.get('minutes', 60)
+        if type(minutes) is not int or not 1 <= minutes <= 7 * 1440:
+            raise ValueError('minutes must be 1–10080.')
+        since = time.time() - minutes * 60
+        store = self.engine.analytics
+        if method == 'players_now':
+            status = store.status(p)
+            sample = status.get('sample') if status.get('connected') else None
+            if not sample:
+                return dict(connected=False, players=[], note='No live data from the ServerLab server mod.')
+            from telemetry_store import settings
+
+            s = settings(p)
+            return dict(
+                connected=True,
+                players=player_tracking.now_online(sample),
+                names_recorded=s['collect_names'],
+                ids_recorded=s['collect_ids'],
+            )
+        if method == 'player_trail':
+            return player_tracking.trail(store, p['id'], body.get('player', ''), since)
+        if method == 'player_activity':
+            return player_tracking.activity(store, p['id'], body.get('player', ''), since)
+        # The player log: names over time, time played and bans, by GUID, Steam ID or name.
+        book = self.engine.players
+        found = book.search(body.get('player', ''), 5)
+        return dict(matches=[book.detail(x['guid']) for x in found[:3]])
 
     def status(self, device):
         snap = self.engine.snapshot()
