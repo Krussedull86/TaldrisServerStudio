@@ -121,6 +121,7 @@ modded class MissionServer
     protected float m_CDSCommandWait;
     protected float m_CDSSteerWait;
     protected float m_CDSHordeLogWait;
+    protected float m_CDSHordeSpeed = 1;
     protected ref array<ref CDSWalker> m_CDSWalkers = new array<ref CDSWalker>;
     protected ref array<Object> m_CDSHorde = new array<Object>;
     protected ref array<vector> m_CDSMarks = new array<vector>;
@@ -164,6 +165,7 @@ modded class MissionServer
         ServerLabApi.RegisterCommand("mark");
         ServerLabApi.RegisterCommand("mark_clear");
         ServerLabApi.RegisterCommand("horde_marks");
+        ServerLabApi.RegisterCommand("horde_speed");
         // A command left from before the start must not run now.
         DeleteFile("$profile:CDSTelemetry/command.json");
         Print("[CDS Telemetry] ServerLab API " + ServerLabApi.VERSION.ToString() + " loaded. Events: " + active.ToString() + ", commands: " + m_CDSConfig.AllowCommands.ToString());
@@ -303,13 +305,11 @@ modded class MissionServer
         query.position = Vector(x, GetGame().SurfaceY(x, z) + 2, z);
         query.rsd = RoadSurfaceDetection.UNDER;
         SurfaceDetectionResult answer = new SurfaceDetectionResult;
-        // Roads come back as a nameless object; only a building floor is not a road.
-        string name;
-        if (GetGame().GetSurface(query, answer) && answer.surface && !House.Cast(answer.object))
-            name = answer.surface.GetName();
-        string ground;
-        GetGame().SurfaceGetType(x, z, ground);
-        name = name + " " + ground;
+        // Roads come back as a nameless object. The ground texture alone is not enough:
+        // the verge beside a road is often gravel too.
+        if (!GetGame().GetSurface(query, answer) || !answer.surface || !answer.object || House.Cast(answer.object))
+            return "";
+        string name = answer.surface.GetName();
         name.ToLower();
         TStringArray roads = {"asphalt", "gravel", "road", "concrete", "cobble", "tarmac"};
         foreach (string road : roads)
@@ -454,14 +454,24 @@ modded class MissionServer
                 // Follow the road: of the spots 10 m ahead that are on a road, the one closest to the goal's direction.
                 float goal = way.VectorToAngles()[0];
                 float bestTurn = 1000;
+                bool bestMiddle = false;
                 vector best = way;
                 for (float turn = -75; turn <= 75; turn += 15)
                 {
                     float angle = (goal + turn) * Math.DEG2RAD;
                     vector probe = here + Vector(Math.Sin(angle) * 10, 0, Math.Cos(angle) * 10);
-                    if (CDSRoadAt(probe[0], probe[2]) != "" && Math.AbsFloat(turn) < bestTurn)
+                    if (CDSRoadAt(probe[0], probe[2]) == "")
+                        continue;
+                    // The middle of the road: also road 2.5 m to each side of the spot.
+                    vector side = Vector(Math.Cos(angle) * 2.5, 0, -Math.Sin(angle) * 2.5);
+                    vector left = probe + side;
+                    vector right = probe - side;
+                    bool middle = CDSRoadAt(left[0], left[2]) != "" && CDSRoadAt(right[0], right[2]) != "";
+                    float size = Math.AbsFloat(turn);
+                    if ((middle && !bestMiddle) || (middle == bestMiddle && size < bestTurn))
                     {
-                        bestTurn = Math.AbsFloat(turn);
+                        bestMiddle = middle;
+                        bestTurn = size;
                         best = probe - here;
                     }
                 }
@@ -474,7 +484,7 @@ modded class MissionServer
                     walker.CDSStuck = 0;
                     continue;
                 }
-                input.OverrideMovementSpeed(true, 1);
+                input.OverrideMovementSpeed(true, m_CDSHordeSpeed);
                 input.OverrideHeading(true, way.VectorToAngles()[0] * Math.DEG2RAD);
                 continue;
             }
@@ -484,7 +494,7 @@ modded class MissionServer
                 walker.CDSStuck = 0;
                 continue;
             }
-            input.OverrideMovementSpeed(true, 1);
+            input.OverrideMovementSpeed(true, m_CDSHordeSpeed);
             input.OverrideHeading(true, way.VectorToAngles()[0] * Math.DEG2RAD);
         }
     }
@@ -655,6 +665,22 @@ modded class MissionServer
         string answer = CDSRoute(Math.Clamp(first.ToInt(), 1, 250), points, mode != "straight");
         m_CDSMarks.Clear();
         return answer;
+    }
+
+    // "walk", "jog" or "sprint": how fast every route horde moves, now and from now on.
+    protected string CDSHordeSpeed(string argument)
+    {
+        argument.TrimInPlace();
+        argument.ToLower();
+        if (argument == "walk")
+            m_CDSHordeSpeed = 1;
+        else if (argument == "jog")
+            m_CDSHordeSpeed = 2;
+        else if (argument == "sprint")
+            m_CDSHordeSpeed = 3;
+        else
+            return "Give walk, jog or sprint.";
+        return "Route hordes now " + argument + ".";
     }
 
     // Removes every infected that ServerLab spawned on a route.
@@ -900,6 +926,8 @@ modded class MissionServer
             }
             else if (command.CDSCommandName == "horde_marks")
                 result.CDSText = CDSHordeMarks(command.CDSArgument);
+            else if (command.CDSCommandName == "horde_speed")
+                result.CDSText = CDSHordeSpeed(command.CDSArgument);
             else
                 ServerLabApi.OnCommand().Invoke(command.CDSCommandName, command.CDSArgument);
         }
