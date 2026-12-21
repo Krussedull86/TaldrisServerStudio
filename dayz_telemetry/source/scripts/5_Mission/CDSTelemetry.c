@@ -127,6 +127,10 @@ modded class MissionServer
     protected ref array<vector> m_CDSMarks = new array<vector>;
     // Survivor AI that ServerLab spawned through DayZ-Expansion-AI (only when it is installed).
     protected ref array<Object> m_CDSPeople = new array<Object>;
+    // On: spawned AI keep their faction's gear but act as guards (only shoot players who raise a weapon or attack).
+    protected bool m_CDSArmedOnly = true;
+    // Player names with godmode; checked every 10 s, so it survives a new character after death or a reconnect.
+    protected ref TStringArray m_CDSGods = new TStringArray;
 
     override void OnInit()
     {
@@ -179,6 +183,9 @@ modded class MissionServer
         ServerLabApi.RegisterCommand("ai_patrol");
         ServerLabApi.RegisterCommand("ai_clear");
         ServerLabApi.RegisterCommand("ai_status");
+        ServerLabApi.RegisterCommand("ai_rule");
+        ServerLabApi.RegisterCommand("nudge");
+        ServerLabApi.RegisterCommand("godmode");
         // A command left from before the start must not run now.
         DeleteFile("$profile:CDSTelemetry/command.json");
         Print("[CDS Telemetry] ServerLab API " + ServerLabApi.VERSION.ToString() + " loaded. Events: " + active.ToString() + ", commands: " + m_CDSConfig.AllowCommands.ToString());
@@ -933,6 +940,8 @@ modded class MissionServer
         if (!faction)
             return 0;
         string loadout = faction.GetDefaultLoadout();
+        if (m_CDSArmedOnly)
+            faction = eAIFaction.Create("Guards");
         eAIGroup group;
         int made = 0;
         for (int i = 0; i < count; i++)
@@ -1032,6 +1041,78 @@ modded class MissionServer
 #else
         return "DayZ-Expansion-AI is not installed on this server.";
 #endif
+    }
+
+    // "armed": spawned AI only shoot players who raise a weapon or attack. "all": their faction decides.
+    protected string CDSAIRule(string argument)
+    {
+        argument.TrimInPlace();
+        argument.ToLower();
+        if (argument == "armed")
+            m_CDSArmedOnly = true;
+        else if (argument == "all")
+            m_CDSArmedOnly = false;
+        else if (argument != "" && argument != "show")
+            return "Give armed or all.";
+        if (m_CDSArmedOnly)
+            return "New AI only shoot players who raise a weapon or attack.";
+        return "New AI follow their faction and may shoot anyone.";
+    }
+
+    // "metres PlayerName": moves the player that far the way they face (negative = backwards).
+    protected string CDSNudge(string argument)
+    {
+        string first, wanted;
+        if (!CDSSplit(argument, first, wanted))
+            return "Give metres and a player name.";
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        if (player.GetParent())
+            return player.GetIdentity().GetName() + " is in a vehicle; ask them to get out first.";
+        float metres = Math.Clamp(first.ToFloat(), -200, 200);
+        vector facing = player.GetDirection();
+        facing[1] = 0;
+        facing.Normalize();
+        vector spot = player.GetPosition() + facing * metres;
+        spot[1] = GetGame().SurfaceY(spot[0], spot[2]);
+        player.SetPosition(spot);
+        return player.GetIdentity().GetName() + " moved " + Math.Round(metres).ToString() + " m.";
+    }
+
+    // "on|off PlayerName": the player takes no damage at all.
+    protected string CDSGodmode(string argument)
+    {
+        string state, wanted;
+        if (!CDSSplit(argument, state, wanted))
+            return "Give on or off and a player name.";
+        state.ToLower();
+        if (state != "on" && state != "off")
+            return "Give on or off.";
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        string name = player.GetIdentity().GetName();
+        int at = m_CDSGods.Find(name);
+        if (state == "on" && at < 0)
+            m_CDSGods.Insert(name);
+        if (state == "off" && at >= 0)
+            m_CDSGods.Remove(at);
+        player.SetAllowDamage(state == "off");
+        return "Godmode " + state + " for " + name + ".";
+    }
+
+    protected void CDSKeepGods()
+    {
+        if (m_CDSGods.Count() == 0)
+            return;
+        array<Man> players = new array<Man>;
+        GetGame().GetPlayers(players);
+        foreach (Man man : players)
+        {
+            if (man.GetIdentity() && m_CDSGods.Find(man.GetIdentity().GetName()) >= 0 && man.GetAllowDamage())
+                man.SetAllowDamage(false);
+        }
     }
 
     protected string CDSAIClear()
@@ -1525,6 +1606,12 @@ modded class MissionServer
                 result.CDSText = CDSAIClear();
             else if (command.CDSCommandName == "ai_status")
                 result.CDSText = CDSAIStatus();
+            else if (command.CDSCommandName == "ai_rule")
+                result.CDSText = CDSAIRule(command.CDSArgument);
+            else if (command.CDSCommandName == "nudge")
+                result.CDSText = CDSNudge(command.CDSArgument);
+            else if (command.CDSCommandName == "godmode")
+                result.CDSText = CDSGodmode(command.CDSArgument);
             else
                 ServerLabApi.OnCommand().Invoke(command.CDSCommandName, command.CDSArgument);
         }
@@ -1560,6 +1647,7 @@ modded class MissionServer
         if (m_CDSHordeLogWait >= 10)
         {
             m_CDSHordeLogWait = 0;
+            CDSKeepGods();
             if (m_CDSWalkers.Count() > 0)
                 Print("[CDS Telemetry] Horde: " + CDSHordeStatus());
         }
