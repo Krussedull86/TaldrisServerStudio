@@ -97,6 +97,22 @@ class CDSWalker
     bool CDSRoad;
 }
 
+#ifdef EXPANSIONMODAI
+// A group of spawned AI that stays peaceful until a player near it holds a gun.
+class CDSGuardGroup
+{
+    eAIGroup CDSGroup;
+    string CDSHostile;
+    bool CDSAngry;
+    bool CDSAlert;
+    float CDSArmedFor;
+    int CDSShown;
+    vector CDSCentre;
+    float CDSRadius;
+    ref TStringArray CDSInside = new TStringArray;
+}
+#endif
+
 modded class MissionServer
 {
     protected ref CDSModConfig m_CDSConfig;
@@ -129,6 +145,12 @@ modded class MissionServer
     protected ref array<Object> m_CDSPeople = new array<Object>;
     // On: spawned AI keep their faction's gear but act as guards (only shoot players who raise a weapon or attack).
     protected bool m_CDSArmedOnly = true;
+    protected float m_CDSGuardWait;
+    // Seconds a player may hold a gun near guards before they open fire.
+    protected float m_CDSGuardWarn = 60;
+#ifdef EXPANSIONMODAI
+    protected ref array<ref CDSGuardGroup> m_CDSGuardGroups = new array<ref CDSGuardGroup>;
+#endif
     // Player names with godmode; checked every 10 s, so it survives a new character after death or a reconnect.
     protected ref TStringArray m_CDSGods = new TStringArray;
 
@@ -940,7 +962,8 @@ modded class MissionServer
         if (!faction)
             return 0;
         string loadout = faction.GetDefaultLoadout();
-        if (m_CDSArmedOnly)
+        bool watched = m_CDSArmedOnly;
+        if (watched)
             faction = eAIFaction.Create("Guards");
         eAIGroup group;
         int made = 0;
@@ -966,6 +989,15 @@ modded class MissionServer
         }
         if (!group)
             return 0;
+        if (watched)
+        {
+            CDSGuardGroup guard = new CDSGuardGroup;
+            guard.CDSGroup = group;
+            guard.CDSHostile = factionName;
+            guard.CDSCentre = centre;
+            guard.CDSRadius = Math.Max(far + 6, 20);
+            m_CDSGuardGroups.Insert(guard);
+        }
         group.ClearWaypoints();
         if (route)
         {
@@ -1048,6 +1080,12 @@ modded class MissionServer
     {
         argument.TrimInPlace();
         argument.ToLower();
+        string first, rest;
+        if (CDSSplit(argument, first, rest) && first == "warn")
+        {
+            m_CDSGuardWarn = Math.Clamp(rest.ToFloat(), 0, 120);
+            return "Guards fire after " + Math.Round(m_CDSGuardWarn).ToString() + " s with a gun in hand.";
+        }
         if (argument == "armed")
             m_CDSArmedOnly = true;
         else if (argument == "all")
@@ -1055,7 +1093,7 @@ modded class MissionServer
         else if (argument != "" && argument != "show")
             return "Give armed or all.";
         if (m_CDSArmedOnly)
-            return "New AI only shoot players who raise a weapon or attack.";
+            return "New AI aim at players within 150 m who hold a gun, and fire after " + Math.Round(m_CDSGuardWarn).ToString() + " s.";
         return "New AI follow their faction and may shoot anyone.";
     }
 
@@ -1114,6 +1152,125 @@ modded class MissionServer
                 man.SetAllowDamage(false);
         }
     }
+
+    // Four times a second: a player within 150 m holding a gun puts the group on alert (weapons up,
+    // aiming at them). Still holding it after the warning time, the group opens fire; holstering calms it.
+    protected void CDSWatchGuards(float step)
+    {
+#ifdef EXPANSIONMODAI
+        if (m_CDSGuardGroups.Count() == 0)
+            return;
+        array<Man> players = new array<Man>;
+        GetGame().GetPlayers(players);
+        for (int i = m_CDSGuardGroups.Count() - 1; i >= 0; i--)
+        {
+            CDSGuardGroup guard = m_CDSGuardGroups[i];
+            if (!guard.CDSGroup || guard.CDSGroup.Count() == 0)
+            {
+                m_CDSGuardGroups.Remove(i);
+                continue;
+            }
+            Object first = guard.CDSGroup.GetMember(0);
+            if (!first)
+                continue;
+            CDSAnnounceEntry(guard, players);
+            PlayerBase target = null;
+            float nearest = 150;
+            foreach (Man man : players)
+            {
+                PlayerBase player = PlayerBase.Cast(man);
+                if (!player || !player.IsAlive() || !player.GetIdentity())
+                    continue;
+                float distance = vector.Distance(player.GetPosition(), first.GetPosition());
+                if (distance > nearest || !Weapon_Base.Cast(player.GetHumanInventory().GetEntityInHands()))
+                    continue;
+                nearest = distance;
+                target = player;
+            }
+            if (!target)
+            {
+                guard.CDSArmedFor = 0;
+                if (guard.CDSAlert || guard.CDSAngry)
+                    CDSCalmGuards(guard);
+                continue;
+            }
+            if (!guard.CDSAlert)
+            {
+                guard.CDSAlert = true;
+                guard.CDSShown = -1;
+            }
+            guard.CDSArmedFor += step;
+            // A countdown on screen, once a second, as long as the gun stays in the hands.
+            int left = Math.Ceil(m_CDSGuardWarn - guard.CDSArmedFor);
+            // Every 10 s at first, then every second for the last 10.
+            bool due = guard.CDSShown < 0 || left <= 10 || left % 10 == 0;
+            if (left > 0 && left != guard.CDSShown && due)
+            {
+                guard.CDSShown = left;
+                string warning = "Senk våpenet: " + left.ToString() + " s";
+                NotificationSystem.SendNotificationToPlayerIdentityExtended(target.GetIdentity(), 1.2, "Vaktene sikter på deg", warning);
+            }
+            if (guard.CDSArmedFor >= m_CDSGuardWarn && !guard.CDSAngry)
+            {
+                guard.CDSAngry = true;
+                guard.CDSGroup.SetFaction(eAIFaction.Create(guard.CDSHostile));
+                NotificationSystem.SendNotificationToPlayerIdentityExtended(target.GetIdentity(), 5, "Vaktene", "De åpner ild.");
+            }
+            if (guard.CDSAngry)
+                continue;
+            vector aim = target.GetPosition() + Vector(0, 1.5, 0);
+            for (int m = 0; m < guard.CDSGroup.Count(); m++)
+            {
+                eAIBase person = eAIBase.Cast(guard.CDSGroup.GetMember(m));
+                if (!person || !person.IsAlive())
+                    continue;
+                person.RaiseWeapon(true);
+                person.LookAtPosition(aim);
+                person.AimAtPosition(aim);
+            }
+        }
+#endif
+    }
+
+#ifdef EXPANSIONMODAI
+    // A message when a player walks into the guarded camp, and again only after they have left it.
+    protected void CDSAnnounceEntry(CDSGuardGroup guard, array<Man> players)
+    {
+        if (guard.CDSRadius <= 0)
+            return;
+        foreach (Man man : players)
+        {
+            if (!man.GetIdentity() || !man.IsAlive())
+                continue;
+            string id = man.GetIdentity().GetId();
+            bool inside = vector.Distance(man.GetPosition(), guard.CDSCentre) <= guard.CDSRadius;
+            int at = guard.CDSInside.Find(id);
+            if (inside && at < 0)
+            {
+                guard.CDSInside.Insert(id);
+                string text = "Bevoktet område. Hold våpenet nede, ellers åpner vaktene ild etter ";
+                text += Math.Round(m_CDSGuardWarn).ToString() + " s.";
+                NotificationSystem.SendNotificationToPlayerIdentityExtended(man.GetIdentity(), 6, "Du går inn i en leir", text);
+            }
+            else if (!inside && at >= 0)
+                guard.CDSInside.Remove(at);
+        }
+    }
+
+    protected void CDSCalmGuards(CDSGuardGroup guard)
+    {
+        if (guard.CDSAngry)
+            guard.CDSGroup.SetFaction(eAIFaction.Create("Guards"));
+        guard.CDSAngry = false;
+        guard.CDSAlert = false;
+        for (int m = 0; m < guard.CDSGroup.Count(); m++)
+        {
+            eAIBase person = eAIBase.Cast(guard.CDSGroup.GetMember(m));
+            if (person && person.IsAlive())
+                person.RaiseWeapon(false);
+        }
+    }
+#endif
 
     protected string CDSAIClear()
     {
@@ -1635,6 +1792,12 @@ modded class MissionServer
                 m_CDSCommandWait = 0;
                 CDSReadCommand();
             }
+        }
+        m_CDSGuardWait += timeslice;
+        if (m_CDSGuardWait >= 0.25)
+        {
+            CDSWatchGuards(m_CDSGuardWait);
+            m_CDSGuardWait = 0;
         }
         m_CDSSteerWait += timeslice;
         if (m_CDSSteerWait >= 0.5)
