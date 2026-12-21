@@ -105,6 +105,7 @@ class CDSGuardGroup
     string CDSHostile;
     bool CDSAngry;
     bool CDSAlert;
+    PlayerBase CDSLast;
     float CDSArmedFor;
     int CDSShown;
     vector CDSCentre;
@@ -153,6 +154,7 @@ modded class MissionServer
 #endif
     // Player names with godmode; checked every 10 s, so it survives a new character after death or a reconnect.
     protected ref TStringArray m_CDSGods = new TStringArray;
+    protected ref TStringArray m_CDSAmmo = new TStringArray;
 
     override void OnInit()
     {
@@ -209,6 +211,7 @@ modded class MissionServer
         ServerLabApi.RegisterCommand("nudge");
         ServerLabApi.RegisterCommand("godmode");
         ServerLabApi.RegisterCommand("convoy");
+        ServerLabApi.RegisterCommand("ammo");
         // A command left from before the start must not run now.
         DeleteFile("$profile:CDSTelemetry/command.json");
         Print("[CDS Telemetry] ServerLab API " + ServerLabApi.VERSION.ToString() + " loaded. Events: " + active.ToString() + ", commands: " + m_CDSConfig.AllowCommands.ToString());
@@ -1141,6 +1144,49 @@ modded class MissionServer
         return "Godmode " + state + " for " + name + ".";
     }
 
+    // "on|off PlayerName": the magazine in the player's gun is topped up four times a second.
+    protected string CDSUnlimitedAmmo(string argument)
+    {
+        string state, wanted;
+        if (!CDSSplit(argument, state, wanted))
+            return "Give on or off and a player name.";
+        state.ToLower();
+        if (state != "on" && state != "off")
+            return "Give on or off.";
+        PlayerBase player = PlayerBase.Cast(CDSFindPlayer(wanted));
+        if (!player)
+            return "No single player named " + wanted + " on the server.";
+        string name = player.GetIdentity().GetName();
+        int at = m_CDSAmmo.Find(name);
+        if (state == "on" && at < 0)
+            m_CDSAmmo.Insert(name);
+        if (state == "off" && at >= 0)
+            m_CDSAmmo.Remove(at);
+        return "Unlimited ammo " + state + " for " + name + ".";
+    }
+
+    protected void CDSKeepAmmo()
+    {
+        if (m_CDSAmmo.Count() == 0)
+            return;
+        array<Man> players = new array<Man>;
+        GetGame().GetPlayers(players);
+        foreach (Man man : players)
+        {
+            if (!man.GetIdentity() || m_CDSAmmo.Find(man.GetIdentity().GetName()) < 0)
+                continue;
+            Weapon_Base gun = Weapon_Base.Cast(man.GetHumanInventory().GetEntityInHands());
+            if (!gun)
+                continue;
+            for (int muzzle = 0; muzzle < gun.GetMuzzleCount(); muzzle++)
+            {
+                Magazine mag = gun.GetMagazine(muzzle);
+                if (mag && mag.GetAmmoCount() < mag.GetAmmoMax())
+                    mag.ServerSetAmmoCount(mag.GetAmmoMax());
+            }
+        }
+    }
+
     protected void CDSKeepGods()
     {
         if (m_CDSGods.Count() == 0)
@@ -1187,6 +1233,7 @@ modded class MissionServer
                     continue;
                 nearest = distance;
                 target = player;
+                guard.CDSLast = player;
             }
             if (!target)
             {
@@ -1199,6 +1246,7 @@ modded class MissionServer
             {
                 guard.CDSAlert = true;
                 guard.CDSShown = -1;
+                CDSShout(target, "Drop your weapon!|Weapon down, now!|Lower it! Lower it!|Hands off that gun!");
             }
             guard.CDSArmedFor += step;
             // A countdown on screen, once a second, as long as the gun stays in the hands.
@@ -1210,12 +1258,17 @@ modded class MissionServer
                 guard.CDSShown = left;
                 string warning = "Senk våpenet: " + left.ToString() + " s";
                 NotificationSystem.SendNotificationToPlayerIdentityExtended(target.GetIdentity(), 1.2, "Vaktene sikter på deg", warning);
+                if (left == 30)
+                    CDSShout(target, "I said drop it!|Don't make us do this.|We are not asking twice.");
+                else if (left == 10)
+                    CDSShout(target, "Last warning!|Ten seconds!|Final warning, put it away!");
             }
             if (guard.CDSArmedFor >= m_CDSGuardWarn && !guard.CDSAngry)
             {
                 guard.CDSAngry = true;
                 guard.CDSGroup.SetFaction(eAIFaction.Create(guard.CDSHostile));
                 NotificationSystem.SendNotificationToPlayerIdentityExtended(target.GetIdentity(), 5, "Vaktene", "De åpner ild.");
+                CDSShout(target, "Open fire!|Light him up!|Contact! Take him down!");
             }
             if (guard.CDSAngry)
                 continue;
@@ -1249,6 +1302,7 @@ modded class MissionServer
             if (inside && at < 0)
             {
                 guard.CDSInside.Insert(id);
+                CDSShout(PlayerBase.Cast(man), "Halt! This is a guarded camp.|Easy now. Keep your weapon down in here.|Stay calm, stranger. Guns stay holstered.");
                 string text = "Bevoktet område. Hold våpenet nede, ellers åpner vaktene ild etter ";
                 text += Math.Round(m_CDSGuardWarn).ToString() + " s.";
                 NotificationSystem.SendNotificationToPlayerIdentityExtended(man.GetIdentity(), 6, "Du går inn i en leir", text);
@@ -1258,8 +1312,21 @@ modded class MissionServer
         }
     }
 
+    // A guard's line on the player's screen; lines are | separated and one is picked at random.
+    protected void CDSShout(PlayerBase player, string lines)
+    {
+        if (!player || !player.GetIdentity())
+            return;
+        TStringArray pick = new TStringArray;
+        lines.Split("|", pick);
+        string line = pick.GetRandomElement();
+        NotificationSystem.SendNotificationToPlayerIdentityExtended(player.GetIdentity(), 3, "Guard", "\"" + line + "\"");
+    }
+
     protected void CDSCalmGuards(CDSGuardGroup guard)
     {
+        if (guard.CDSAlert && guard.CDSLast)
+            CDSShout(guard.CDSLast, "Good. Keep it that way.|Smart choice.|That's better.");
         if (guard.CDSAngry)
             guard.CDSGroup.SetFaction(eAIFaction.Create("Guards"));
         guard.CDSAngry = false;
@@ -1320,7 +1387,7 @@ modded class MissionServer
             return null;
         thing.SetOrientation(Vector(yaw + turn, 0, 0));
         if (solid)
-            CDSSitOnGround(thing, type.IndexOf("Wall") >= 0);
+            CDSSitOnGround(thing, Vector(yaw + turn, 0, 0));
         TentBase tent = TentBase.Cast(thing);
         if (tent)
             tent.Pitch(true);
@@ -1328,54 +1395,12 @@ modded class MissionServer
         return thing;
     }
 
-    // Buildings have their origin in the middle of the model, and the ground slopes. Put the
-    // bottom of the model on the highest ground under its four corners so nothing is buried;
-    // walls take the lowest corner instead so no gap shows under them.
-    protected void CDSSitOnGround(Object thing, bool lowest)
+    // Let the engine put the building on the ground by its own land-contact points, the way the
+    // map's buildings stand (foundations stay buried); then turn it upright to the camp's heading.
+    protected void CDSSitOnGround(Object thing, vector heading)
     {
-        vector box[2];
-        thing.ClippingInfo(box);
-        float pick = -100000;
-        if (lowest)
-            pick = 100000;
-        for (int c = 0; c < 4; c++)
-        {
-            float cx = box[0][0];
-            if (c == 1 || c == 2)
-                cx = box[1][0];
-            float cz = box[0][2];
-            if (c >= 2)
-                cz = box[1][2];
-            vector corner = thing.ModelToWorld(Vector(cx, 0, cz));
-            float ground = GetGame().SurfaceY(corner[0], corner[2]);
-            if (lowest && ground < pick)
-                pick = ground;
-            if (!lowest && ground > pick)
-                pick = ground;
-        }
-        vector at = thing.GetPosition();
-        at[1] = pick - box[0][1];
-        thing.SetPosition(at);
-    }
-
-    // Sends a Moving AI Convoy on one of its routes (empty = a random enabled route) while the
-    // server runs. The optional CDSConvoyBridge mod makes the call, so this mod never needs the
-    // convoy mod itself.
-    protected string CDSConvoy(string route)
-    {
-        route.TrimInPlace();
-        typename bridgeType = String("CDSConvoyBridge").ToType();
-        if (!bridgeType)
-            return "The convoy bridge is not loaded. Add @CDSConvoyBridge and Moving AI Convoy to the server.";
-        Class bridge = bridgeType.Spawn();
-        bool started;
-        GetGame().GameScript.CallFunction(bridge, "CDSGo", started, route);
-        string name = route;
-        if (name == "")
-            name = "a random route";
-        if (started)
-            return "Convoy started on " + name + ".";
-        return "No convoy started on " + name + ". The route name may be wrong, it may already run, or all convoy slots are busy.";
+        thing.PlaceOnSurface();
+        thing.SetOrientation(heading);
     }
 
     protected void CDSFill(Object holder, TStringArray items)
@@ -1822,6 +1847,8 @@ modded class MissionServer
                 result.CDSText = CDSNudge(command.CDSArgument);
             else if (command.CDSCommandName == "godmode")
                 result.CDSText = CDSGodmode(command.CDSArgument);
+            else if (command.CDSCommandName == "ammo")
+                result.CDSText = CDSUnlimitedAmmo(command.CDSArgument);
             else if (command.CDSCommandName == "convoy")
                 result.CDSText = CDSConvoy(command.CDSArgument);
             else
@@ -1852,6 +1879,7 @@ modded class MissionServer
         if (m_CDSGuardWait >= 0.25)
         {
             CDSWatchGuards(m_CDSGuardWait);
+            CDSKeepAmmo();
             m_CDSGuardWait = 0;
         }
         m_CDSSteerWait += timeslice;
