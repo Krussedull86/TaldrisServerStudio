@@ -22,8 +22,15 @@ from host_security import atomic_private, protect_file
 DEFAULTS = dict(enabled=False, port=8788, public_url='', auto_firewall=True)
 # 'monitor' adds logs, mods and crash files for an AI assistant. It may add 'control' (start, stop, restart),
 # never 'message': an assistant does not speak to players. 'players' adds where players are and what they did.
-SCOPES = {'read', 'control', 'message', 'monitor', 'players'}
-ACTIONS = {'start': 'control', 'stop': 'control', 'restart': 'control', 'cancel_restart': 'control', 'say': 'message'}
+SCOPES = {'read', 'control', 'message', 'monitor', 'players', 'admin'}
+ACTIONS = {
+    'start': 'control',
+    'stop': 'control',
+    'restart': 'control',
+    'cancel_restart': 'control',
+    'say': 'message',
+    'admin': 'admin',
+}
 
 
 def endpoint(value):
@@ -304,9 +311,11 @@ class Gateway:
                 raise ValueError('Choose one or more valid servers.')
             if not isinstance(scopes, list) or not set(scopes) <= SCOPES or 'read' not in scopes:
                 raise ValueError('Read access is required; supported permissions: read, control, message.')
-            if 'players' in scopes and 'monitor' not in scopes:
-                raise ValueError('Player positions and actions are only for an AI assistant.')
-            if 'monitor' in scopes and not set(scopes) - {'players'} <= {'read', 'monitor', 'control'}:
+            if {'players', 'admin'} & set(scopes) and 'monitor' not in scopes:
+                raise ValueError('Player positions and in-game admin are only for an AI assistant.')
+            if 'admin' in scopes and 'players' not in scopes:
+                raise ValueError('In-game admin needs the permission to see players.')
+            if 'monitor' in scopes and not set(scopes) - {'players', 'admin'} <= {'read', 'monitor', 'control'}:
                 raise ValueError('An AI assistant can read, and optionally start, stop and restart. Nothing else.')
             if len(self.data['devices']) >= 50:
                 raise ValueError('Remove an old paired device first (maximum 50).')
@@ -565,13 +574,19 @@ class Gateway:
             if not isinstance(message, str) or not 1 <= len(message) <= 240 or any(ord(c) < 32 for c in message):
                 raise ValueError('Message must be 1–240 characters on one line.')
             params['message'] = message
+        if action == 'admin':
+            import assistant_admin
+
+            params.update(assistant_admin.check(body))
+            params['_by'] = 'Assistant ' + device.get('name', device['id'])[:40]
         with self.db() as db:
             db.execute(
                 'INSERT INTO commands VALUES(?,?,?,?,?,?,?,?)',
                 (device['id'], request, p['id'], action, time.time(), '', 'accepted', ''),
             )
         try:
-            job = self.engine.enqueue(action, p['id'], params, 'Mobile ' + device['id'])
+            engine_action = 'assistant_admin' if action == 'admin' else action
+            job = self.engine.enqueue(engine_action, p['id'], params, 'Mobile ' + device['id'])
             with self.db() as db:
                 db.execute(
                     'UPDATE commands SET job=?,status=? WHERE device=? AND request=?',

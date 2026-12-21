@@ -467,6 +467,7 @@ class HostEngine:
             'unban',
             'program_status',
             'mod_command',
+            'assistant_admin',
             'players_search',
             'player_detail',
             'ban_list',
@@ -794,6 +795,23 @@ class HostEngine:
                 self.editable(p)
                 result = install(p)
                 self.manager.save()
+            return result
+        if action == 'assistant_admin':
+            import assistant_admin
+
+            checked = assistant_admin.check(params)
+            by = str(params.get('_by', 'Assistant'))[:80]
+            self.log(
+                p['name']
+                + ': '
+                + by
+                + ' (owner approved) '
+                + checked['command']
+                + ' '
+                + assistant_admin.describe(checked)
+            )
+            result = assistant_admin.run(self, p, checked, by)
+            self.log(p['name'] + ': ' + checked['command'] + ' • ' + self.redact(result))
             return result
         if action == 'mod_command':
             from mod_bridge import send

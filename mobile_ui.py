@@ -97,9 +97,17 @@ class MobilePage(QScrollArea):
         c.addWidget(self.assistant_control)
         self.assistant_players = QCheckBox('Also let it see where players are, follow them and see what they did')
         c.addWidget(self.assistant_players)
+        self.assistant_admin = QCheckBox(
+            'Also let it act as in-game admin: time, weather, spawn, horde, teleport, heal, message, kick and ban'
+        )
+        self.assistant_admin.setEnabled(False)
+        self.assistant_players.toggled.connect(self.assistant_admin.setEnabled)
+        self.assistant_players.toggled.connect(lambda on: on or self.assistant_admin.setChecked(False))
+        c.addWidget(self.assistant_admin)
         c.addWidget(
             label(
-                'The assistant is told to ask you before every start, stop or restart. Stop and restart always '
+                'The assistant is told to ask you before every start, stop, restart and admin action. '
+                'In-game admin needs commands allowed in the server mod. Stop and restart always '
                 'use an announced countdown. Leave this off for read only.',
                 'muted',
             )
@@ -214,6 +222,7 @@ class MobilePage(QScrollArea):
         servers = [key for key, b in self.boxes.items() if b.isChecked()]
         scopes = ['read', 'monitor'] + (['control'] if self.assistant_control.isChecked() else [])
         scopes += ['players'] if self.assistant_players.isChecked() else []
+        scopes += ['admin'] if self.assistant_admin.isChecked() else []
         self.call('mobile_pair', dict(servers=servers, scopes=scopes), self.show_assistant)
 
     def show_assistant(self, data):

@@ -161,6 +161,35 @@ class ConnectorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.pair(scopes=('read', 'players'))  # positions are only for an assistant
 
+    def test_admin_tools_need_their_permission_and_the_owners_yes(self):
+        with self.assertRaises(ValueError):
+            self.pair(scopes=('read', 'monitor', 'admin'))  # admin needs to see players
+        self.pair(scopes=('read', 'monitor', 'players'))
+        names = {x['name'] for x in serverlab_mcp.Connector(self.connection).tools()}
+        self.assertNotIn('spawn_item', names)
+        self.connection.unlink()
+        self.pair(scopes=('read', 'monitor', 'players', 'admin'))
+        names = {x['name'] for x in serverlab_mcp.Connector(self.connection).tools()}
+        self.assertTrue({'set_time', 'set_weather', 'spawn_item', 'teleport_player', 'ban_player'} <= names)
+        self.assertIn('Not done', self.use('set_time', server='Chernarus', hour=12, owner_approved=False))
+        self.assertIn('not running', self.use('set_time', server='Chernarus', hour=12, owner_approved=True))
+        self.engine.runtime = dict(one=dict(running=True))
+        self.assertIn('0 to 23', self.use('set_time', server='Chernarus', hour=30, owner_approved=True))
+        self.assertEqual(self.engine.sent, [])
+        enqueue = self.engine.enqueue
+
+        def answered(*args):
+            job = enqueue(*args)
+            job.update(status='completed', result='Time set to 12:00.')
+            return job
+
+        self.engine.enqueue = answered
+        done = self.use('set_time', server='Chernarus', hour=12, owner_approved=True)
+        self.assertEqual((done['status'], done['result']), ('completed', 'Time set to 12:00.'))
+        action, server, params, _ = self.engine.sent[-1]
+        self.assertEqual((action, server, params['command'], params['hour']), ('assistant_admin', 'one', 'time', 12))
+        self.assertTrue(params['_by'].startswith('Assistant'))
+
     def test_invitation_pasted_with_its_explanation(self):
         text = serverlab_mcp.invitation_text(self.invitation())
         self.assertIn('do not turn off certificate checks', text)
