@@ -1403,6 +1403,26 @@ modded class MissionServer
         thing.SetOrientation(heading);
     }
 
+    // Sends a Moving AI Convoy on one of its routes (empty = a random enabled route) while the
+    // server runs. The optional CDSConvoyBridge mod makes the call, so this mod never needs the
+    // convoy mod itself.
+    protected string CDSConvoy(string route)
+    {
+        route.TrimInPlace();
+        typename bridgeType = String("CDSConvoyBridge").ToType();
+        if (!bridgeType)
+            return "The convoy bridge is not loaded. Add @CDSConvoyBridge and Moving AI Convoy to the server.";
+        Class bridge = bridgeType.Spawn();
+        bool started;
+        GetGame().GameScript.CallFunction(bridge, "CDSGo", started, route);
+        string name = route;
+        if (name == "")
+            name = "a random route";
+        if (started)
+            return "Convoy started on " + name + ".";
+        return "No convoy started on " + name + ". The route name may be wrong, it may already run, or all convoy slots are busy.";
+    }
+
     protected void CDSFill(Object holder, TStringArray items)
     {
         EntityAI chest = EntityAI.Cast(holder);
