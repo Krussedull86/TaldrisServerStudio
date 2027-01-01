@@ -90,6 +90,10 @@ class SuiteStudio(OperationsStudio):
 
         self.players_page = PlayersPage(self)
         self.add_page('players', self.players_page)
+        from mod_panel_ui import ModPanelPage
+
+        self.weather_page = ModPanelPage(self, 'weather')
+        self.add_page('weather', self.weather_page)
         from mobile_ui import MobilePage
 
         self.mobile_page = MobilePage(self)
@@ -203,6 +207,8 @@ class SuiteStudio(OperationsStudio):
             self.analytics_page.load()
         if hasattr(self, 'players_page'):
             self.players_page.load()
+        if hasattr(self, 'weather_page'):
+            self.weather_page.load()
         if hasattr(self, 'rcon_path'):
             self.rcon_path.setText(self.p.get('rcon_config', ''))
 
@@ -730,6 +736,7 @@ class SuiteStudio(OperationsStudio):
                 bool(self.center.doc and self.center.doc.dirty)
                 or any(layer['doc'].dirty for layer in self.workbench.layers)
                 or (hasattr(self, 'loot') and self.loot.dirty)
+                or (hasattr(self, 'weather_page') and self.weather_page.dirty)
             )
             if (
                 dirty

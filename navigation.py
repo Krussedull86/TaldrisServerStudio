@@ -23,6 +23,9 @@ PAGES = {
     'config': Page('Configuration', 'Content', 'Edit CFG, JSON and XML with review and history.'),
     'map': Page('Map & markers', 'Content', 'Places, spawn points and live overlays.'),
     'loot': Page('DZSA Loot Editor', 'Content', 'Edit types.xml for the active mission.'),
+    'weather': Page(
+        'Weather & disasters', 'Taldris', 'Zones, temperature, storms and disasters from the Taldris Weather mods.'
+    ),
     'performance': Page('Performance', 'Insight', 'CPU, priority and memory limits.'),
     'analytics': Page('Live analytics', 'Insight', 'FPS, resource use and player history.'),
     'discord': Page('Discord & service', 'Remote', 'Discord bot, permissions and the Windows service.', False),
