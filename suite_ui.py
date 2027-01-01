@@ -94,6 +94,9 @@ class SuiteStudio(OperationsStudio):
 
         self.weather_page = ModPanelPage(self, 'weather')
         self.add_page('weather', self.weather_page)
+        from script_servers_ui import ScriptServersPage
+
+        self.add_page('test_servers', ScriptServersPage(self))
         from mobile_ui import MobilePage
 
         self.mobile_page = MobilePage(self)

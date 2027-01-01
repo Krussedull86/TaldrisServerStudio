@@ -26,6 +26,7 @@ PAGES = {
     'weather': Page(
         'Weather & disasters', 'Taldris', 'Zones, temperature, storms and disasters from the Taldris Weather mods.'
     ),
+    'test_servers': Page('Test servers', 'Taldris', 'Start, stop and follow the test servers on this PC.', False),
     'performance': Page('Performance', 'Insight', 'CPU, priority and memory limits.'),
     'analytics': Page('Live analytics', 'Insight', 'FPS, resource use and player history.'),
     'discord': Page('Discord & service', 'Remote', 'Discord bot, permissions and the Windows service.', False),
